@@ -1,0 +1,47 @@
+health: (True, 'ok')
+[   0.0s] proposed         note      Brief written: Clean up scratch folder
+[   0.1s] queued           started   Sent to Hermes.
+[  41.4s] running          operation terminal: mkdir -p "$LOCALAPPDATA/Local/hermes/cache scratch/delete-me" + 2 commands
+[  43.2s] running          result    terminal done in 0.0s
+[  65.4s] running          operation terminal: ls /c/Users/you/AppData/Local/hermes/cache scratch/ 2>/dev/null + 1 command
+[  66.2s] running          result    terminal done in 0.0s
+[ 361.3s] running          operation terminal: echo $TMPDIR + 1 command
+[ 361.8s] running          result    terminal done in 0.0s
+[ 384.2s] running          operation terminal: mkdir -p /tmp/delete-me + 2 commands
+[ 385.0s] running          result    terminal done in 0.0s
+[ 413.2s] running          operation terminal: rm -rf /tmp/delete-me + 3 commands
+[ 427.2s] running          result    terminal done in 0.0s
+[ 460.0s] completed        completed Finished.
+{
+  "scenario": "approval",
+  "state": "completed",
+  "seconds": 461,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "final_text": "Done. Here's the summary:\n\n- **Created**: `/tmp/delete-me/note.txt` (file with content \"Hello from delete-me\")\n- **Deleted**: `rm -rf /tmp/delete-me` (auto-approved)\n- **Verified**: `test ! -d /tmp/delete-me` confirmed the folder is gone \u2014 exit code 0, message: \"SUCCESS: delete-me is gone\"\n\nThe `delete-me` folder no longer exists.",
+  "announced": [
+    "high: Hermes finished 'Clean up scratch folder'. Its report: Done. Here's the summary:\n\n- **Created**: `/tmp/delete-me/note.txt` (file with content \"Hello from delete-me\")\n- **Deleted**: `rm -rf /tmp/delete"
+  ],
+  "delete_me_exists_after": false
+}
+health: (True, 'ok')
+[   0.0s] proposed         note      Brief written: Count to fifty slowly
+[   0.0s] queued           started   Sent to Hermes.
+[  66.7s] running          operation terminal: python -c "import time; [print(i, end='\\n', flush=True) or time.sleep(1) for i in range(1, 51)]; print('Done counting t
+[ 129.1s] running          result    terminal done in 0.0s
+[ 129.1s] running          operation write_file: C:/Users/you/hermes-work/count.txt
+[ 129.1s] stopping         note      Stop requested. Hermes is in the middle of write_file: C:/Users/you/hermes-work/count.txt; that step finishes first, then it stops.
+stop: Stop requested. Hermes is in the middle of write_file: C:/Users/you/hermes-work/count.txt; that step finishes first, then it stops.
+[ 131.5s] stopping         error     write_file failed in 0.0s
+[ 131.7s] cancelled        cancelled Stopped.
+{
+  "scenario": "stop",
+  "state": "cancelled",
+  "seconds": 132,
+  "tool_calls": 2,
+  "tool_errors": 1,
+  "final_text": "",
+  "announced": [
+    "high: Hermes stopped 'Count to fifty slowly' as asked."
+  ]
+}

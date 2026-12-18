@@ -1,0 +1,11 @@
+[project]
+name = "local-voice-assistant"
+version = "0.1.0"
+description = "Local real-time voice assistant (Ollama + Qwen + Hermes Agent) for Windows"
+requires-python = ">=3.11,<3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+markers = ["slow: uses real speech models (run with -m slow)"]
+addopts = "-m 'not slow'"

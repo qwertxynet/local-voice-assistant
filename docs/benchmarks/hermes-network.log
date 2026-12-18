@@ -1,0 +1,40 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261216153844
+Username: WORKER-PC\you
+RunAs User: WORKER-PC\you
+Configuration Name: 
+Machine: WORKER-PC (Microsoft Windows NT 10.0.19044.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\you\claude\voice-assistant\scripts\hermes-network-3591.ps1
+Process ID: 15196
+PSVersion: 5.1.19041.7940
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.19041.7940
+BuildVersion: 10.0.19041.7940
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+✓ Set platforms.api_server.extra.host = <worker-tailscale-ip> in C:\Users\you\AppData\Local\hermes\config.yaml
+Get-NetFirewallRule : Access is denied. 
+At C:\Users\you\claude\voice-assistant\scripts\hermes-network.ps1:45 char:1
++ Get-NetFirewallRule -Group $rule | Format-Table DisplayName, Action,  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : PermissionDenied: (MSFT_NetFirewallRule:root/standardcimv2/MSFT_NetFirewallRule) 
+[Get-NetFirewallRule], CimException
+    + FullyQualifiedErrorId : Windows System Error 5,Get-NetFirewallRule
+Get-NetFirewallRule : Access is denied.
+At C:\Users\you\claude\voice-assistant\scripts\hermes-network.ps1:45 char:1
++ Get-NetFirewallRule -Group $rule | Format-Table DisplayName, Action,  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : PermissionDenied: (MSFT_NetFirewallRule:root/standardcimv2/MSFT_NetFirewallRule) [Get-Ne
+   tFirewallRule], CimException
+    + FullyQualifiedErrorId : Windows System Error 5,Get-NetFirewallRule
+
+Hermes will listen on <worker-tailscale-ip>:8642 for <voice-laptop-tailscale-ip> only. Restart the gateway (scripts\hermes-gateway.ps1).
+On the 3591 set Settings > Background worker > Address to http://<worker-tailscale-ip>:8642
+**********************
+Windows PowerShell transcript end
+End time: 20261216153907
+**********************

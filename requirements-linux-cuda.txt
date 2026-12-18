@@ -1,0 +1,6 @@
+# Optional, Linux only: run speech recognition (CTranslate2) and the voice
+# (Kokoro via onnxruntime) on an NVIDIA GPU, e.g. the RTX 1000 Ada in the 3591.
+# install.sh swaps the CPU onnxruntime for this GPU build. Needs a recent driver.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*
+onnxruntime-gpu[cuda,cudnn]==1.32.0

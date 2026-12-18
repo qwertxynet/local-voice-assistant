@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#eadcc4">
+<title>Assistant</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="tray">
+    <div class="brand" data-px="ASSISTANT" data-scale="3"></div>
+    <div class="leds" aria-label="Status lights">
+      <span class="led-wrap"><i class="led green" id="led-listen"></i><small>MIC</small></span>
+      <span class="led-wrap"><i class="led orange" id="led-think"></i><small>VOICE</small></span>
+      <span class="led-wrap"><i class="led blue" id="led-hermes"></i><small>HERMES</small></span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="key tab active" role="tab" data-tab="talk" aria-selected="true"><span data-px="TALK"></span></button>
+    <button class="key tab" role="tab" data-tab="tasks" aria-selected="false"><span data-px="TASKS"></span><i class="badge" id="task-badge" hidden></i></button>
+  </nav>
+
+  <main>
+    <section id="talk" class="pane active" role="tabpanel">
+      <div id="chat" class="chat" aria-live="polite"></div>
+      <div class="dock">
+        <div class="status" id="status">Connecting to the laptop…</div>
+        <div class="controls">
+          <button class="key small" id="stop-btn" aria-label="Stop talking"><span data-px="STOP" data-scale="2"></span></button>
+          <button class="mic" id="mic-btn" aria-label="Start listening" aria-pressed="false"><span class="cap"><span id="mic-glyph"></span></span></button>
+          <span class="controls-spacer"></span>
+        </div>
+        <form id="text-form" class="textrow" autocomplete="off">
+          <input id="text-in" type="text" placeholder="Type instead of talking" enterkeyhint="send" maxlength="2000">
+          <button class="key small" type="submit" aria-label="Send"><span data-px="SEND" data-scale="2"></span></button>
+        </form>
+      </div>
+    </section>
+
+    <section id="tasks" class="pane" role="tabpanel">
+      <div id="task-list" class="task-list"></div>
+    </section>
+  </main>
+
+  <div id="pair" class="overlay" hidden>
+    <form class="card pair-card" id="pair-form" autocomplete="off">
+      <div class="card-title" data-px="PAIR" data-scale="4"></div>
+      <p>On the laptop, open <b>Phone</b> › <b>Pair a phone</b>, then type the 6-digit code here.</p>
+      <input id="pair-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" placeholder="123 456" aria-label="Pairing code">
+      <input id="pair-name" maxlength="40" placeholder="Name for this phone" aria-label="Phone name">
+      <p class="err" id="pair-err" role="alert"></p>
+      <button class="key wide" type="submit"><span data-px="PAIR" data-scale="2"></span></button>
+    </form>
+  </div>
+
+  <div id="approval" class="overlay" hidden>
+    <div class="card approval-card" role="alertdialog" aria-labelledby="ap-title">
+      <div class="card-title" data-px="PERMISSION" data-scale="3"></div>
+      <p id="ap-title" class="ap-task"></p>
+      <p id="ap-summary" class="ap-summary"></p>
+      <div class="ap-buttons">
+        <button class="key wide deny" id="ap-deny">Deny</button>
+        <button class="key wide approve" id="ap-yes">Approve once</button>
+      </div>
+      <button class="link" id="ap-later">Decide later (Tasks tab)</button>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

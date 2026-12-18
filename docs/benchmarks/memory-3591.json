@@ -1,0 +1,52 @@
+{
+  "host": "3591",
+  "model": "huihui_ai/qwen3.5-abliterated:4b",
+  "summaries": 3,
+  "summarizer_s": 62.8,
+  "facts": 20,
+  "recall_pass": 4,
+  "recall_total": 4,
+  "unknown_honest": true,
+  "first_token_ms_memory": [
+    231,
+    246,
+    262,
+    1137
+  ],
+  "first_token_ms_plain": [
+    205,
+    213,
+    275,
+    2350
+  ],
+  "results": [
+    {
+      "q": "When is my sister's birthday?",
+      "ok": true,
+      "first_token_ms": 1136.9469450000906,
+      "prompt_chars": 5797,
+      "answer": "Your sister Layla\u2019s birthday is March\u202f3.  That\u2019s the date we\u2019re working with for the next month launch and the brake repair follow\u2011up.  Let me know if you want me to add anything else."
+    },
+    {
+      "q": "How much did the mechanic quote me for the brakes?",
+      "ok": true,
+      "first_token_ms": 230.60989000077825,
+      "prompt_chars": 6376,
+      "answer": "The mechanic at Pep Boys quoted you $640 for the brakes on December\u202f16,\u202f2026.  Let me know if you want me to add anything else."
+    },
+    {
+      "q": "Which framework did I decide on for the Brightline site?",
+      "ok": true,
+      "first_token_ms": 246.4042330002485,
+      "prompt_chars": 6913,
+      "answer": "You decided on Next.js for the Brightline site back on December\u202f16,\u202f2026.  Let me know if you want me to add anything else."
+    },
+    {
+      "q": "Who's my gym buddy?",
+      "ok": true,
+      "first_token_ms": 261.6749119997621,
+      "prompt_chars": 7386,
+      "answer": "Your gym buddy is Omar; you train on Tuesdays at 7\u202fp.m.  Let me know if you want me to add anything else."
+    }
+  ]
+}

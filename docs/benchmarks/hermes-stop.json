@@ -1,0 +1,61 @@
+{
+  "scenario": "stop",
+  "state": "cancelled",
+  "seconds": 132,
+  "tool_calls": 2,
+  "tool_errors": 1,
+  "final_text": "",
+  "events": [
+    {
+      "t": 0.0,
+      "kind": "note",
+      "text": "Brief written: Count to fifty slowly",
+      "state": "proposed"
+    },
+    {
+      "t": 0.0,
+      "kind": "started",
+      "text": "Sent to Hermes.",
+      "state": "queued"
+    },
+    {
+      "t": 66.7,
+      "kind": "operation",
+      "text": "terminal: python -c \"import time; [print(i, end='\\\\n', flush=True) or time.sleep(1) for i in range(1, 51)]; print('Done counting t",
+      "state": "running"
+    },
+    {
+      "t": 129.1,
+      "kind": "result",
+      "text": "terminal done in 0.0s",
+      "state": "running"
+    },
+    {
+      "t": 129.1,
+      "kind": "operation",
+      "text": "write_file: C:/Users/you/hermes-work/count.txt",
+      "state": "running"
+    },
+    {
+      "t": 129.1,
+      "kind": "note",
+      "text": "Stop requested. Hermes is in the middle of write_file: C:/Users/you/hermes-work/count.txt; that step finishes first, then it stops.",
+      "state": "stopping"
+    },
+    {
+      "t": 131.5,
+      "kind": "error",
+      "text": "write_file failed in 0.0s",
+      "state": "stopping"
+    },
+    {
+      "t": 131.7,
+      "kind": "cancelled",
+      "text": "Stopped.",
+      "state": "cancelled"
+    }
+  ],
+  "announced": [
+    "high: Hermes stopped 'Count to fifty slowly' as asked."
+  ]
+}

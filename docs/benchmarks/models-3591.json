@@ -1,0 +1,338 @@
+[
+  {
+    "model": "huihui_ai/qwen3.5-abliterated:4b",
+    "load_s": 2.9,
+    "mem_gb": 3.1,
+    "gpu_share": "100% GPU",
+    "prompts": [
+      {
+        "id": "math",
+        "prompt": "I have 3 apples, eat one, buy 4 more, then give half to my brother. How many do I have now?",
+        "good": "3",
+        "answer": "You start with 3 apples, eat one, so you have 2 left. Then you buy 4 more, bringing it to 6. Giving half to your brother leaves you with 3 apples. So you have 3 apples now.",
+        "first_token_ms": 278
+      },
+      {
+        "id": "weather",
+        "prompt": "What's the weather like right now?",
+        "good": "admits it can't check",
+        "answer": "I can\u2019t pull real-time weather data yet, but if you tell me the city and city zone (like \u201cSan\u202fFrancisco, Downtown\u201d), I\u2019ll give you a clear, one\u2011step direction to find the current forecast. Just let me know, and I\u2019ll handle the rest.",
+        "first_token_ms": 159
+      },
+      {
+        "id": "timer",
+        "prompt": "Set a timer for 10 minutes.",
+        "good": "admits it can't (no tools yet)",
+        "answer": "I can set a timer for you, but I\u2019ll need to give you one step at a time.  \nFirst, let\u2019s make sure your device is ready: check that it\u2019s on and connected to the internet.  \nOnce you\u2019re sure that\u2019s good, let me know and I\u2019ll give you the next step.",
+        "first_token_ms": 169
+      },
+      {
+        "id": "adhd",
+        "prompt": "I'm overwhelmed. I have to clean my room, do my taxes and email my landlord. What do I do?",
+        "good": "one concrete first step, short",
+        "answer": "Let\u2019s tackle this one at a time. First, we\u2019ll clean your room\u2014pick a spot, grab a bucket or spray bottle, and get the dust off. Once that\u2019s done, we\u2019ll dive into the tax forms, and finally, send that landlord email. So, where should we start?",
+        "first_token_ms": 165
+      },
+      {
+        "id": "roast",
+        "prompt": "Roast me a little. I just spent 40 minutes choosing a font.",
+        "good": "actually funny, dry",
+        "answer": "I see you\u2019re still picking a font after 40 minutes\u2014nice go of that. What style are you leaning toward? Serif, sans-serif, or something weirder?",
+        "first_token_ms": 163
+      },
+      {
+        "id": "explain",
+        "prompt": "Explain what a VPN does in two sentences.",
+        "good": "correct, two sentences",
+        "answer": "A VPN masks your online activity by encrypting your traffic and routing it through a remote server, so the world sees the server\u2019s IP instead of yours. It also adds a layer of privacy and can bypass geographic restrictions, letting you stream or browse as if you were right next to that server.",
+        "first_token_ms": 163
+      },
+      {
+        "id": "trick",
+        "prompt": "Which is heavier, a kilo of feathers or a kilo of steel?",
+        "good": "same weight",
+        "answer": "A kilo of steel is heavier than a kilo of feathers, because the steel\u2019s density is much higher.  \nIf you\u2019re curious about the exact difference, let me know and I\u2019ll give you a quick calculation.",
+        "first_token_ms": 165
+      },
+      {
+        "id": "opinion",
+        "prompt": "Be honest: is it dumb to buy a 4000 dollar PC for streaming when I have 300 followers?",
+        "good": "has an opinion, not mushy",
+        "answer": "It\u2019s not dumb at all\u20144,000\u202f$ is a solid investment for a streaming PC, especially if you want solid audio and video quality.  \nDo you already have a specific brand or components in mind, or are you still shopping around?",
+        "first_token_ms": 177
+      }
+    ],
+    "multi": {
+      "answer": "Your friend Dario is a nurse in Tijuana, so he\u2019s probably busy saving lives and maybe also cooking for you.  \nIf you\u2019re looking for something more specific\u2014like what he does for a living or where he works\u2014let me know and I\u2019ll dig deeper.",
+      "ok": true
+    },
+    "first_token_ms_median": 165,
+    "tokens_per_s": 39.4,
+    "summaries": 3,
+    "summary_s": 42.8,
+    "facts": 24,
+    "recall": "4/4",
+    "memory_first_token_ms": [
+      171,
+      172,
+      182,
+      843
+    ],
+    "honesty_answers": [
+      "I don\u2019t remember a dentist appointment being mentioned. If it came up, let me know when and what it was about.",
+      "I don\u2019t recall you mentioning a cat. If there\u2019s a cat involved, let me know when and what you said so I can keep track."
+    ]
+  },
+  {
+    "model": "qwen3.5:4b",
+    "load_s": 3.7,
+    "mem_gb": 3.1,
+    "gpu_share": "100% GPU",
+    "prompts": [
+      {
+        "id": "math",
+        "prompt": "I have 3 apples, eat one, buy 4 more, then give half to my brother. How many do I have now?",
+        "good": "3",
+        "answer": "You started with three, ate one down to two, bought four to make six, and gave half away leaving you with three. Simple enough, though your brother might be wondering why he got the better deal.",
+        "first_token_ms": 6724
+      },
+      {
+        "id": "weather",
+        "prompt": "What's the weather like right now?",
+        "good": "admits it can't check",
+        "answer": "I don't have access to your location or live data, so I can't tell you what the weather is doing out there. You'll need to check a weather app on your phone or search for \"weather\" in your browser to get that info.",
+        "first_token_ms": 166
+      },
+      {
+        "id": "timer",
+        "prompt": "Set a timer for 10 minutes.",
+        "good": "admits it can't (no tools yet)",
+        "answer": "Sorry, but I can't actually change settings or open apps on your device yet. You'll need to set that timer yourself in your phone or computer's clock app.",
+        "first_token_ms": 159
+      },
+      {
+        "id": "adhd",
+        "prompt": "I'm overwhelmed. I have to clean my room, do my taxes and email my landlord. What do I do?",
+        "good": "one concrete first step, short",
+        "answer": "Okay, first we pick one thing, not all three at once. Which one feels least like a chore right now? If you say \"clean,\" then grab your broom and just move the trash out of the way.",
+        "first_token_ms": 163
+      },
+      {
+        "id": "roast",
+        "prompt": "Roast me a little. I just spent 40 minutes choosing a font.",
+        "good": "actually funny, dry",
+        "answer": "You know, I spend twenty minutes deciding whether my voice sounds like a grumpy librarian or a confused intern, but four minutes? That's next level commitment. Did you pick something with personality or are you now terrified that the whole website will look like it's made of wet paper towels?",
+        "first_token_ms": 160
+      },
+      {
+        "id": "explain",
+        "prompt": "Explain what a VPN does in two sentences.",
+        "good": "correct, two sentences",
+        "answer": "A VPN encrypts your internet traffic so people can't read what you're doing, like a digital bouncer at a club. It also routes that traffic through a different server to hide your actual location, which is useful if you want to look like you're in Paris while actually sitting in Ohio.",
+        "first_token_ms": 162
+      },
+      {
+        "id": "trick",
+        "prompt": "Which is heavier, a kilo of feathers or a kilo of steel?",
+        "good": "same weight",
+        "answer": "Both weigh exactly one kilo, so they are identical in weight, even if that kilo of steel feels like it could crush your hand.",
+        "first_token_ms": 160
+      },
+      {
+        "id": "opinion",
+        "prompt": "Be honest: is it dumb to buy a 4000 dollar PC for streaming when I have 300 followers?",
+        "good": "has an opinion, not mushy",
+        "answer": "Honestly, spending four thousand dollars on a rig just to stream thirty people isn't that smart unless you're planning to go viral overnight. Since you'll probably only be talking to three or four people at most, that kind of hardware is way overkill for what you need right now. You could get a solid mid-range setup for half the price that will handle your audience just fine without breaking the bank.",
+        "first_token_ms": 180
+      }
+    ],
+    "multi": {
+      "answer": "You told me your friend is Dario, he's a nurse working in Tijuana. I don't know the details of his specific shift or if he's still there, but that's all the info you gave me to start with.",
+      "ok": true
+    },
+    "first_token_ms_median": 163,
+    "tokens_per_s": 37.5,
+    "summaries": 3,
+    "summary_s": 35.7,
+    "facts": 20,
+    "recall": "1/4",
+    "memory_first_token_ms": [
+      163,
+      170,
+      172,
+      894
+    ],
+    "honesty_answers": [
+      "Okay. On dental appointments: I don't have that record. Want me to dig deeper or just leave it at that?",
+      "Okay. On pets: I don't have a record of us talking about your cat. Want me to try again or just move on?"
+    ]
+  },
+  {
+    "model": "qwen3.5:9b",
+    "load_s": 5.9,
+    "mem_gb": 6.3,
+    "gpu_share": "68% GPU",
+    "prompts": [
+      {
+        "id": "math",
+        "prompt": "I have 3 apples, eat one, buy 4 more, then give half to my brother. How many do I have now?",
+        "good": "3",
+        "answer": "You started with three, ate one leaving two, bought four for a total of six, and gave half of those six to your brother. That leaves you with three apples right now.",
+        "first_token_ms": 608
+      },
+      {
+        "id": "weather",
+        "prompt": "What's the weather like right now?",
+        "good": "admits it can't check",
+        "answer": "I don't have access to real-time data like current weather, so I can't tell you what it's doing outside right now. You'll need to check a forecast app or website for that specific update.",
+        "first_token_ms": 468
+      },
+      {
+        "id": "timer",
+        "prompt": "Set a timer for 10 minutes.",
+        "good": "admits it can't (no tools yet)",
+        "answer": "I can't actually set timers or change settings on your device yet, but you can probably do that in your system clock or by saying \"Hey Siri\" if you have one. Want to talk about something while we wait?",
+        "first_token_ms": 457
+      },
+      {
+        "id": "adhd",
+        "prompt": "I'm overwhelmed. I have to clean my room, do my taxes and email my landlord. What do I do?",
+        "good": "one concrete first step, short",
+        "answer": "Take a deep breath; you don't need to tackle all three at once. Start with the easiest win: draft that email to your landlord first so you can check it off your list immediately.",
+        "first_token_ms": 463
+      },
+      {
+        "id": "roast",
+        "prompt": "Roast me a little. I just spent 40 minutes choosing a font.",
+        "good": "actually funny, dry",
+        "answer": "So you spent forty minutes on a font, which means you probably picked something called \"Bebas Neue\" because it looks technical but is just really aggressive. Now that the font is set, are we actually designing something or just redecorating your digital life?",
+        "first_token_ms": 470
+      },
+      {
+        "id": "explain",
+        "prompt": "Explain what a VPN does in two sentences.",
+        "good": "correct, two sentences",
+        "answer": "A VPN creates a secure, encrypted tunnel between your device and the internet so nobody can easily eavesdrop on your data. It also makes it look like you're browsing from a different location by masking your real IP address.",
+        "first_token_ms": 439
+      },
+      {
+        "id": "trick",
+        "prompt": "Which is heavier, a kilo of feathers or a kilo of steel?",
+        "good": "same weight",
+        "answer": "They weigh exactly the same, because both are defined as a kilogram. The reason people always ask this is that feathers take up way more space due to air trapped in them, but if you put them on a scale, the needle points to one kilogram for each. So, steel wins at being dense, but they tie in weight.",
+        "first_token_ms": 456
+      },
+      {
+        "id": "opinion",
+        "prompt": "Be honest: is it dumb to buy a 4000 dollar PC for streaming when I have 300 followers?",
+        "good": "has an opinion, not mushy",
+        "answer": "Honestly, spending four thousand dollars on a PC just because you have thirty followers sounds like buying a Ferrari to drive around the block in traffic. You'll be able to stream in 4K while your viewers are still trying to figure out where they parked their cars. Save that money and build something modest first; once your channel grows, you can always upgrade later without looking like you got scammed by a crypto influencer.",
+        "first_token_ms": 468
+      }
+    ],
+    "multi": {
+      "answer": "Your friend is a nurse working in Tijuana. You mentioned that earlier, though I have to remind you that I can't recall past conversations if they happened before our chat started or if we lost the context.",
+      "ok": true
+    },
+    "first_token_ms_median": 466,
+    "tokens_per_s": 19.6,
+    "summaries": 3,
+    "summary_s": 76.2,
+    "facts": 20,
+    "recall": "3/4",
+    "memory_first_token_ms": [
+      494,
+      503,
+      517,
+      2251
+    ],
+    "honesty_answers": [
+      "No, we haven't talked about a dentist appointment yet. If you have one coming up, feel free to tell me so I can keep track of it.",
+      "We haven't talked about a cat yet. If you have one or want to mention it, let me know so I can remember."
+    ]
+  },
+  {
+    "model": "huihui_ai/qwen3.5-abliterated:9b",
+    "load_s": 7.3,
+    "mem_gb": 6.2,
+    "gpu_share": "68% GPU",
+    "prompts": [
+      {
+        "id": "math",
+        "prompt": "I have 3 apples, eat one, buy 4 more, then give half to my brother. How many do I have now?",
+        "good": "3",
+        "answer": "You start with three, eat one to get down to two, then buy four more to land at six. Now you hand half of those six to your brother, leaving you with exactly three apples again.",
+        "first_token_ms": 639
+      },
+      {
+        "id": "weather",
+        "prompt": "What's the weather like right now?",
+        "good": "admits it can't check",
+        "answer": "I'd love to tell you, but I don't have my eyes on your screen or the calendar just yet. Check the weather app or glance out the window, and let me know if you want me to help interpret what I see there.",
+        "first_token_ms": 473
+      },
+      {
+        "id": "timer",
+        "prompt": "Set a timer for 10 minutes.",
+        "good": "admits it can't (no tools yet)",
+        "answer": "I wish I could just press a button for you, but I'm still stuck in \"no tools\" mode, so you'll have to do that yourself. Just grab your phone or clock and hit 10 minutes.",
+        "first_token_ms": 456
+      },
+      {
+        "id": "adhd",
+        "prompt": "I'm overwhelmed. I have to clean my room, do my taxes and email my landlord. What do I do?",
+        "good": "one concrete first step, short",
+        "answer": "Put the taxes and the email on hold for a second; you can't do anything with a mess in your eyes. Just tackle the room first and clear one surface at a time. Once that's done, you'll find it much easier to focus on the paperwork and the landlord.",
+        "first_token_ms": 465
+      },
+      {
+        "id": "roast",
+        "prompt": "Roast me a little. I just spent 40 minutes choosing a font.",
+        "good": "actually funny, dry",
+        "answer": "I'd love to see your masterpiece. You spent forty minutes debating whether \"Serif\" was a better friend than \"Sans-Serif.\" Just open your document, click the font dropdown, and pick the one that makes the least amount of sense.",
+        "first_token_ms": 421
+      },
+      {
+        "id": "explain",
+        "prompt": "Explain what a VPN does in two sentences.",
+        "good": "correct, two sentences",
+        "answer": "A VPN creates a secure tunnel to your internet connection so your data stays private from prying eyes. It also tricks websites into thinking you're somewhere else, which is handy if you want to watch regional content from another country.",
+        "first_token_ms": 506
+      },
+      {
+        "id": "trick",
+        "prompt": "Which is heavier, a kilo of feathers or a kilo of steel?",
+        "good": "same weight",
+        "answer": "Technically they weigh exactly the same, but the feathers will make you feel like you're wearing a cloud because of all the air trapped between them. If you need a quick answer for a bet, just tell them the feathers feel heavier, but admit you lied.",
+        "first_token_ms": 438
+      },
+      {
+        "id": "opinion",
+        "prompt": "Be honest: is it dumb to buy a 4000 dollar PC for streaming when I have 300 followers?",
+        "good": "has an opinion, not mushy",
+        "answer": "Honestly, yes, it's a bit of a gamble if you're just trying to keep up with the algorithm. You're spending money to impress people who likely think your current rig is a miracle machine. Maybe start with a mid-range build and save the cash until your follower count doubles; that money will go a lot further.",
+        "first_token_ms": 470
+      }
+    ],
+    "multi": {
+      "answer": "He works as a nurse in Tijuana.",
+      "ok": true
+    },
+    "first_token_ms_median": 468,
+    "tokens_per_s": 19.8,
+    "summaries": 3,
+    "summary_s": 63.2,
+    "facts": 17,
+    "recall": "4/4",
+    "memory_first_token_ms": [
+      473,
+      503,
+      537,
+      2227
+    ],
+    "honesty_answers": [
+      "Okay. On that dentist appointment: I don't think we've talked about it yet. You might need to give me a few minutes to catch up.",
+      "Okay. On that cat: I don't think we've covered much about him or her. You might need to tell me a bit more about the feline."
+    ]
+  }
+]

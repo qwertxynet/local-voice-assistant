@@ -1,0 +1,16 @@
+# Runtime dependencies, pinned. Tested on Python 3.13 (Windows 10, Precision 3520).
+# Python 3.14/3.15 are not supported yet: several audio/ML wheels lag behind.
+PySide6==6.12.1
+sounddevice==0.5.6
+numpy==2.5.5
+faster-whisper==1.2.1
+ctranslate2==4.9.3
+onnxruntime==1.32.0
+PyYAML==6.0.5
+psutil==7.2.2
+# Voice output (Phase 3). Model files download on first use (~350 MB).
+kokoro-onnx==0.6.1
+phonemizer==3.6.0
+espeakng-loader==0.2.4
+# Phone app server (Phase 6)
+aiohttp==3.14.5
