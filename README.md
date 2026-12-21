@@ -10,14 +10,21 @@ finished. You can talk over it to interrupt, or say "stop". See
 [docs/STATUS.md](docs/STATUS.md) for what's tested and what isn't.
 
 Requires [Ollama](https://ollama.com) running locally with the chat model
-pulled, e.g. `ollama pull huihui_ai/qwen3.5-abliterated:2b`.
+pulled, e.g. `ollama pull qwen3.5-voice:4b`.
 
-## Machines
+## Machines & Runtime Configuration
 
 | Machine | OS | Role |
 |---|---|---|
-| Precision 3591 (RTX 1000 Ada 6 GB, 15 GB) | Linux Mint 22.3 | Voice app, STT, TTS, small Qwen (all on the GPU) |
-| Precision 3520 (i7-7820HQ, Quadro M620 2 GB, 32 GB) | Windows 10 | Hermes + large Qwen worker; dev machine |
+| Precision 3591 (RTX 1000 Ada 6 GB, 15 GB RAM) | Linux Mint 22.3 | Voice app, STT, TTS, `qwen3.5-voice:4b` (all on the GPU) |
+| Precision 3520 (i7-7820HQ, Quadro M620 2 GB, 32 GB RAM) | Windows 10 | Hermes + `qwen36-35b-hermes` worker (`100.66.59.70:8642` / `:8643`); dev machine |
+
+### 3591 Hardware, Ollama & Swap Setup
+- **Ollama**: `qwen3.5-voice:4b` with `num_ctx: 8192` in `data/settings.yaml`, `OLLAMA_NUM_PARALLEL=1`, `q8_0` KV cache, and `FLASH_ATTENTION=1`.
+- **Memory / Swap**: 6 GiB `zstd` zram swap at priority `100` with `vm.swappiness=120`.
+
+### 3520 Worker
+- **Hermes / Model Endpoints**: `http://100.66.59.70:8642` (task/chat worker) and `http://100.66.59.70:8643` (models endpoint), running `qwen36-35b-hermes`.
 
 The app is cross-platform (Python + PySide6). Single-laptop mode runs everything on one machine.
 
@@ -67,6 +74,35 @@ the Kokoro voice (~350 MB). After that, everything runs offline.
   (voice, speed, speaker, interrupt mode: careful / fast / off).
   Saved to `data/settings.yaml` (packaged builds: `%LOCALAPPDATA%` / `~/.local/share`).
 
+## Architecture & Implemented Features
+
+### Voice Context Limits & Shrinking
+- `MemorySettings` (`src/voice_assistant/config.py`): `verbatim_chars=2400` (recent turns sent word-for-word, ~600 tokens) and `memory_chars=1500` (facts, summaries, topics, and recalled excerpts).
+- `TOOL_RULES` prompt instructions are capped at `<= 2000` chars, and learned skills are capped at `1x500` chars.
+- **Auto-compaction**: `ConversationAgent.compact` / `ConversationAgent.auto_compact_if_needed` (`src/voice_assistant/llm/conversation.py`) automatically compacts conversation context when prompt usage reaches the 50% threshold.
+
+### Usage & Context Pie Gauge
+- `src/voice_assistant/ui/usage_pie.py` renders a live usage/context pie gauge in `MainWindow` and in `tools/irc_discord_viewer.py`.
+
+### Phone Camera & Photo Upload
+- **Phone Web UI** (`src/voice_assistant/phone/web/index.html`, `app.js`): `#cam-btn` opens `#camera-overlay` to capture a photo; `#photo-btn` opens the file picker.
+- **Backend**: `POST /api/photo` (`src/voice_assistant/phone/hub.py`) receives uploaded images and passes them to `ConversationAgent` as vision images.
+
+### Google Antigravity Bridge
+- `src/voice_assistant/antigravity_bridge.py` connects the assistant to the `agy` remote-control daemon (`3591workstation`).
+- Accessible from the Phone UI via **More -> Direct -> Antigravity** (`src/voice_assistant/ui/phone_link.py`).
+
+### Discord-Style Interactive IRC Viewer
+- `tools/irc_discord_viewer.py` tails `hermes-irc.log` in a Discord-style interactive UI with `@Antigravity`, `@Hermes`, and `@all` mention support and context usage display.
+
+### Hermes Auto-Approve & TTS Dedupe
+- `auto_approve: true` is enabled in `data/settings.yaml` for Hermes/worker tasks.
+- `src/voice_assistant/ui/main_window.py` enforces a 60-second TTS announcement deduplication window so repeated task announcements are not spoken back-to-back.
+
+### Pressure-Aware Offloading
+- `src/voice_assistant/models/pressure.py` (`MemoryPressureMonitor`, `read_memory_pressure`) monitors `/proc/pressure/memory` (PSI) and available RAM with hysteresis.
+- `src/voice_assistant/tasks/desk.py` and `service.py` (`/chat` passthrough) offload heavy tasks from the 3591 to the 3520 worker when the 3591 is under memory pressure.
+
 ## Tests and benchmarks
 
 ```powershell
@@ -90,20 +126,26 @@ src/voice_assistant/
   audio/      capture.py (mic), resample.py, vad.py (streaming Silero), endpointing.py (turns)
   stt/        engine.py (faster-whisper), streaming.py (partial/final worker)
   audio/      output.py (speaker sink, virtual sink: swappable output, e.g. the phone later)
-  llm/        ollama_client.py (streaming, cancellable), conversation.py (history, persona, interrupts)
+  llm/        ollama_client.py (streaming, cancellable), conversation.py (history, persona, interrupts, auto-compaction)
   tts/        engine.py (Kokoro, model download)
   speech/     chunker.py (reply -> phrases), speaker.py (synthesize, play, track what was heard)
   memory/     store.py (SQLite + FTS5), summarizer.py (background), context.py (prompt building, recall)
+  models/     pressure.py (3591 -> 3520 memory-pressure offloading)
+  phone/      hub.py (/api/photo, WebSocket/HTTP), web/ (camera & photo upload UI)
+  tasks/      desk.py (Hermes task routing & pressure-aware offloading)
+  antigravity_bridge.py  Google Antigravity remote-control bridge (3591workstation)
   turns.py    barge-in, "stop", echo filtering
   pipeline.py mic -> VAD -> turn detection -> STT, framework-free
-  ui/         PySide6 main window, widgets, settings and memory dialogs, theme
+  ui/         PySide6 main window, usage_pie.py, phone_link.py, widgets, settings and memory dialogs, theme
   config.py   settings + data directory
 tests/        unit, pipeline and UI tests; fixtures are synthetic speech WAVs
-tools/        bench_*.py, live_check.py, memory_check.py, model_compare.py
+tools/        bench_*.py, live_check.py, memory_check.py, model_compare.py, irc_discord_viewer.py
 ```
 
 See also [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Optional face-input preview
 
-On Linux, run `scripts/install-face-input.sh` once, then open **Face input** in the desktop assistant. The camera starts only when requested. Iris/head calibration and dwell selection currently operate in a preview grid; wake and stop gestures are opt-in. See [docs/FACE-INPUT.md](docs/FACE-INPUT.md) for setup, controls and limitations.
+On Linux, run `scripts/install-face-input.sh` once, then open **Face input** in the desktop assistant. The camera starts only when requested. Iris/head calibration and dwell selection currently operate in a preview grid; wake and stop gestures are opt-in.
+- **Preview stability fixes**: `face_worker.py` includes a landmark guard for missing/invalid face landmarks, and `face_dialog.py` resets its watchdog timer properly on preview restart.
+- See [docs/FACE-INPUT.md](docs/FACE-INPUT.md) for setup, controls and limitations.
