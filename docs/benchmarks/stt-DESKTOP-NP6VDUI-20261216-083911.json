@@ -1,0 +1,37 @@
+[
+  {
+    "config": "tiny.en:cpu:int8",
+    "load_s": 1.7,
+    "median_ms": 805,
+    "max_ms": 1139,
+    "rtf": 0.218,
+    "wer": 0.0,
+    "rss_mb": 171
+  },
+  {
+    "config": "base.en:cpu:int8",
+    "load_s": 1.9,
+    "median_ms": 1543,
+    "max_ms": 1667,
+    "rtf": 0.397,
+    "wer": 0.0,
+    "rss_mb": 218
+  },
+  {
+    "config": "small.en:cpu:int8",
+    "load_s": 4.1,
+    "median_ms": 5940,
+    "max_ms": 14210,
+    "rtf": 1.901,
+    "wer": 0.0,
+    "rss_mb": 397
+  },
+  {
+    "config": "tiny.en:cuda:float32",
+    "error": "RuntimeError: Library cublas64_12.dll is not found or cannot be loaded"
+  },
+  {
+    "config": "base.en:cuda:float32",
+    "error": "RuntimeError: Library cublas64_12.dll is not found or cannot be loaded"
+  }
+]

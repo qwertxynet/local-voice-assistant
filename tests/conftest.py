@@ -15,6 +15,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def _isolated_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("VA_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("VA_PHONE_OFF", "1")      # no real phone server in tests unless a test asks for one
+    monkeypatch.setenv("VA_LOG_POLL_OFF", "1")   # no background polling of real laptops in tests
 
 
 def load_wav(name: str) -> np.ndarray:

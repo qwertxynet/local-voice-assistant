@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import json
 import threading
 import time
@@ -324,6 +325,7 @@ def test_phone_buttons_reach_hermes_and_notices_come_back(qtbot, phone_window):
 
     class Stub:
         tasks = {}
+        workers = {}
 
         class worker:
             close = staticmethod(lambda: None)
@@ -355,3 +357,254 @@ def test_revoked_phone_is_cut_off_and_disconnect_releases_the_mic(qtbot, phone_w
     assert win.made[0].sink.route == "laptop"
     assert win.phone.book.check(phone.token) is None
     qtbot.waitUntil(lambda: bool(win.phone_label.text() == "Phone: none connected"), timeout=3000)
+
+
+def test_phone_models_tab_lists_both_laptops_and_switches(qtbot, phone_window, monkeypatch):
+    from voice_assistant.models.manager import HostInfo, ModelInfo
+    win, phone = phone_window
+
+    class Src:
+        def __init__(self, names): self.names = names
+        def info(self): return HostInfo([ModelInfo(n, 1.0) for n in self.names], 8.0, 16.0, 100.0)
+    monkeypatch.setattr(win, "model_sources", lambda: [Src(["qwen-test:2b", "qwen-test:4b"]),
+                                                       Src(["big-35b", "other-35b"])])
+    phone.send({"type": "get_models"})
+    qtbot.waitUntil(lambda: bool(phone.of("models")), timeout=5000)
+    m = phone.of("models")[-1]
+    assert m["chat"] == {"current": win.settings.assistant.model, "options": ["qwen-test:2b", "qwen-test:4b"]}
+    assert m["hermes"]["options"] == ["big-35b", "other-35b"] and m["effort"] == ""
+    # switch the chat model (conversation kept), the Hermes model and the effort
+    n_hist = len(win.agent.history)
+    phone.send({"type": "set_models", "chat": "qwen-test:4b"})
+    phone.send({"type": "set_models", "hermes": "other-35b"})
+    phone.send({"type": "set_models", "effort": "high"})
+    phone.send({"type": "set_models", "effort": "turbo"})          # not a level: ignored
+    qtbot.waitUntil(lambda: bool(len(phone.of("models")) >= 5), timeout=5000)
+    assert win.settings.assistant.model == "qwen-test:4b" and win.agent.s.model == "qwen-test:4b"
+    assert win.settings.worker.hermes_model == "other-35b" and win.settings.worker.hermes_effort == "high"
+    assert len(win.agent.history) == n_hist
+    assert win.store.load().worker.hermes_effort == "high"          # saved
+    assert any("Switched to chat model qwen-test:4b" in (e.get("message") or "") for e in phone.of("models"))
+
+
+def test_the_real_phone_page_runs_pairs_connects_and_talks(qtbot, phone_window, monkeypatch):
+    """Runs the actual page script in a headless browser (the fake-phone tests never do), so a
+    script that crashes or never connects fails here."""
+    from headless import Browser, find_browser
+    from voice_assistant.models.manager import HostInfo, ModelInfo
+    exe = find_browser()
+    if not exe:
+        pytest.skip("no Chromium-family browser installed")
+    win, _phone = phone_window
+
+    class Src:
+        def __init__(self, names): self.names = names
+        def info(self): return HostInfo([ModelInfo(n, 1.0) for n in self.names], 8.0, 16.0, 100.0)
+    monkeypatch.setattr(win, "model_sources", lambda: [Src(["qwen-test:2b"]), Src(["big-35b", "other-35b"])])
+
+    b = Browser(exe)
+    try:
+        def until(expr, timeout=10000):
+            try:
+                qtbot.waitUntil(lambda: bool(b.js(expr)), timeout=timeout)
+            except Exception:
+                raise AssertionError(f"page never reached: {expr}\npage script errors: {b.errors()}") from None
+
+        for domain in ("Runtime", "Page", "Network"):
+            b.call(f"{domain}.enable")
+        b.call("Network.setExtraHTTPHeaders", {"headers": {ID_HEADER: ME}})   # what Tailscale adds
+        b.call("Page.navigate", {"url": f"http://127.0.0.1:{win.phone.hub.port}/"})
+        until("document.readyState === 'complete' && !document.getElementById('pair').hidden")
+        assert b.errors() == []
+
+        code = win.phone.book.new_code()
+        b.js(f"document.getElementById('pair-code').value = '{code}';"
+             "document.getElementById('pair-name').value = 'Headless';"
+             "document.getElementById('pair-form').requestSubmit(); true")
+        until("S.connected === true")
+        assert "Connecting" not in b.js("document.getElementById('status').textContent")
+
+        b.js("document.getElementById('text-in').value = 'hello from the real page';"
+             "document.getElementById('text-form').requestSubmit(); true")
+        qtbot.waitUntil(lambda: any("hello from the real page" in str(m)
+                                    for m in win.agent.history), timeout=10000)
+        until("document.getElementById('chat').textContent.includes('Here is a reply')")
+
+        b.js("document.querySelector('[data-tab=more]').click();"
+             "document.querySelector('[data-sub=setup]').click(); true")
+        until("document.getElementById('m-hermes').options.length >= 2")
+
+        # MORE › LOGS: the backlog and live lines arrive
+        b.js("document.querySelector('[data-sub=logs]').click(); true")
+        until("document.getElementById('log-view').textContent.length > 0")
+        logging.getLogger("voice_assistant.test").warning("a live line for the phone log view")
+        until("document.getElementById('log-view').textContent.includes('a live line for the phone log view')")
+
+        # MORE › DIRECT: exact words go to Hermes Direct and the reply streams back
+        def direct_send(text):
+            win.direct.sent.append(text)
+            win.direct._emit("user", text=text)
+            win.direct._emit("delta", text="Direct reply to: " + text)
+            win.direct._emit("done", text="Direct reply to: " + text)
+            return None
+        win.direct.sent = []
+        monkeypatch.setattr(win.direct, "send", direct_send)
+        b.js("document.querySelector('[data-sub=direct]').click();"
+             "document.getElementById('d-in').value = 'exact words, no rewriting';"
+             "document.getElementById('d-form').requestSubmit(); true")
+        qtbot.waitUntil(lambda: win.direct.sent == ["exact words, no rewriting"], timeout=10000)
+        until("document.getElementById('d-chat').textContent.includes('Direct reply to: exact words')")
+
+        # TASKS: the Plan section (a plan waiting for Start opens by itself; others open on a tap)
+        plan = {"approach": "Write the script, then run it once.", "objective": "A hello script",
+                "deliverables": ["hello.py"], "constraints": ["Python only"], "checks": ["It prints hello"],
+                "model": "qwen36-35b-hermes", "effort": "high"}
+        tasks = [{"id": "p1", "title": "Plan ready", "state": "proposed", "updated": 0, "current": "", "final": "",
+                  "notes": [], "approval": None, "mailbox": [], "refused": [], "plan": plan},
+                 {"id": "r1", "title": "Running", "state": "running", "updated": 0, "current": "", "final": "",
+                  "notes": [], "approval": None, "mailbox": [], "refused": [], "plan": plan}]
+        b.js("document.querySelector('[data-tab=tasks]').click(); S.tasksOn = true; setTasks(" + json.dumps(tasks) + "); true")
+        until("document.querySelectorAll('#task-list details.plan').length === 2")
+        assert b.js("[...document.querySelectorAll('#task-list details.plan')].map(d => d.open).join()") == "true,false"
+        text = b.js("document.querySelector('#task-list details.plan').textContent")
+        for part in ("Approach", "Write the script, then run it once.", "Objective", "Deliverables", "hello.py",
+                     "Constraints", "How it gets checked", "It prints hello", "qwen36-35b-hermes", "high effort"):
+            assert part in text, part
+        b.js("document.querySelectorAll('#task-list details.plan')[1].querySelector('summary').click(); true")
+        until("S.planOpen.r1 === true")
+        b.js("setTasks(" + json.dumps(tasks) + "); true")      # a live update re-renders: it stays open
+        until("[...document.querySelectorAll('#task-list details.plan')].map(d => d.open).join() === 'true,true'")
+
+        assert b.errors() == [], b.errors()
+    finally:
+        b.close()
+
+
+def test_phone_direct_voice_and_log_commands(qtbot, phone_window, monkeypatch):
+    win, phone = phone_window
+    sent = []
+    monkeypatch.setattr(win.direct, "send", lambda text: sent.append(text))
+    assert win.turns.divert("not diverted yet") is False          # Direct isn't on: goes to the assistant
+    phone.send({"type": "direct_voice", "on": True})
+    qtbot.waitUntil(lambda: bool(win.direct_voice), timeout=5000)
+    assert win.turns.divert("exact spoken words") is True and sent == ["exact spoken words"]
+    phone.send({"type": "direct_voice", "on": False})
+    qtbot.waitUntil(lambda: not win.direct_voice, timeout=5000)
+
+    win.logs.add("models", "worker laptop: qwen36-35b-hermes loaded")
+    phone.send({"type": "logs_sub", "on": True})
+    qtbot.waitUntil(lambda: bool(phone.of("logs")), timeout=5000)
+    assert any("qwen36-35b-hermes" in e["text"] for e in phone.of("logs")[0]["channels"]["models"])
+    win.logs.add("hermes", "a fresh Hermes line")
+    qtbot.waitUntil(lambda: any("a fresh Hermes line" in e["text"] for m in phone.of("logs")[1:]
+                                for e in m["channels"].get("hermes", [])), timeout=5000)
+    phone.send({"type": "logs_save", "channel": "models"})
+    qtbot.waitUntil(lambda: bool(phone.of("log_file")), timeout=5000)
+    f = phone.of("log_file")[0]
+    assert f["name"] == "model_log.txt" and "qwen36-35b-hermes" in f["text"]
+
+
+def test_laptop_direct_and_logs_windows(qtbot, phone_window, monkeypatch):
+    win, _ = phone_window
+    win.open_logs()
+    win.logs.add("hermes", "hermes says hello")
+    qtbot.waitUntil(lambda: "hermes says hello" in win._logs_dlg.views["hermes"].toPlainText(), timeout=5000)
+    win._logs_dlg.tabs.setCurrentIndex(1)
+    win._logs_dlg.save()
+    assert "hermes_log.txt" in win._logs_dlg.status.text()
+    sent = []
+    monkeypatch.setattr(win.direct, "send", lambda t: sent.append(t))
+    win.open_direct()
+    win._direct_dlg.input.setText("hello directly")
+    win._direct_dlg.send()
+    assert sent == ["hello directly"]
+    win._direct_dlg.mic.setChecked(True)
+    assert win.direct_voice is True
+    win.direct_event.emit({"type": "direct", "kind": "delta", "mode": "agent", "text": "streamed reply"})
+    qtbot.waitUntil(lambda: "streamed reply" in win._direct_dlg.view.toPlainText(), timeout=5000)
+
+
+def test_phone_photo_upload_reaches_vision_model_and_rejects_unpaired(qtbot, phone_window, tmp_path, monkeypatch):
+    import base64
+    import urllib.request
+    import urllib.error
+    from voice_assistant.phone.hub import WEB_DIR
+    win, phone = phone_window
+    seen_images = []
+
+    def reply(body):
+        for m in body.get("messages", []):
+            if m.get("images"):
+                seen_images.extend(m["images"])
+        return "I see a red square."
+
+    # Swap fake ollama handler by pointing ConversationAgent at a new FakeOllama
+    from fake_ollama import FakeOllama
+    from voice_assistant.config import AssistantSettings
+    with FakeOllama(reply, token_delay=0.0) as fo:
+        win.agent.update_settings(AssistantSettings(ollama_url=fo.url, model="qwen-test:2b"))
+        base = f"http://127.0.0.1:{win.phone.hub.port}"
+        boundary = "----TestBoundary123"
+        jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
+        body = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="caption"\r\n\r\nWhat is this?\r\n'
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="photo"; filename="snap.jpg"\r\n'
+            f"Content-Type: image/jpeg\r\n\r\n"
+        ).encode("utf-8") + jpeg_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+        # 1. Unpaired token is rejected with 401
+        bad_req = urllib.request.Request(
+            f"{base}/api/photo", data=body, method="POST",
+            headers={"Tailscale-User-Login": ME, "X-Phone-Token": "bad",
+                     "Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(bad_req, timeout=5)
+        assert exc.value.code == 401
+
+        # 2. Valid paired token succeeds and feeds image to ConversationAgent
+        token = phone.token
+        ok_req = urllib.request.Request(
+            f"{base}/api/photo", data=body, method="POST",
+            headers={"Tailscale-User-Login": ME, "X-Phone-Token": token,
+                     "Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(ok_req, timeout=5) as resp:
+            assert resp.status == 200
+        qtbot.waitUntil(lambda: bool(seen_images), timeout=5000)
+        assert seen_images == [base64.b64encode(jpeg_bytes).decode("ascii")]
+        qtbot.waitUntil(lambda: bool(phone.of("reply_done")), timeout=5000)
+        assert "I see a red square." in "".join(e.get("text", "") for e in phone.of("token"))
+
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'id="cam-btn"' in html and 'id="photo-btn"' in html and 'data-mode="antigravity"' in html
+
+
+def test_antigravity_bridge_and_discord_mentions(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    from voice_assistant.antigravity_bridge import load_connection, read_last_reply
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    from irc_discord_viewer import parse_mentions
+
+    monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
+    cfg = tmp_path / "ag.json"
+    cfg.write_text(json.dumps({"ls_address": "127.0.0.1:9999", "csrf_token": "tok123"}), encoding="utf-8")
+    assert load_connection(cfg) == ("127.0.0.1:9999", "tok123")
+
+    tdir = tmp_path / "c1" / ".system_generated" / "logs"
+    tdir.mkdir(parents=True)
+    (tdir / "transcript.jsonl").write_text(
+        json.dumps({"type": "USER_INPUT", "content": "hi"}) + "\n"
+        + json.dumps({"type": "PLANNER_RESPONSE", "content": "First"}) + "\n"
+        + json.dumps({"type": "PLANNER_RESPONSE", "content": "Final answer"}) + "\n",
+        encoding="utf-8",
+    )
+    assert read_last_reply("c1", brain_dir=tmp_path) == "Final answer"
+    assert parse_mentions("@Antigravity check this") == {"antigravity"}
+    assert parse_mentions("@Hermes review it") == {"hermes"}
+    assert parse_mentions("@all hello") == {"antigravity", "hermes"}

@@ -14,7 +14,7 @@ MODELS = ["tiny.en", "base.en", "small.en", "distil-small.en", "medium.en", "lar
 
 class SettingsDialog(QDialog):
     def __init__(self, settings: Settings, devices: list[str], parent=None, model_lister=None,
-                 output_devices: list[str] | None = None):
+                 output_devices: list[str] | None = None, hermes_model_lister=None, open_models=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(520)
@@ -38,6 +38,10 @@ class SettingsDialog(QDialog):
         idx = self.device.findData(self._s.audio.input_device)
         self.device.setCurrentIndex(max(0, idx))
         f.addRow("Input device", self.device)
+        self.speech_diagnostics = QCheckBox("Save recent speech audio for troubleshooting (up to 20 turns)")
+        self.speech_diagnostics.setChecked(self._s.audio.speech_diagnostics)
+        self.speech_diagnostics.setToolTip("Stores microphone audio and transcripts locally in data/speech-diagnostics. Disable to stop recording.")
+        f.addRow(self.speech_diagnostics)
         root.addWidget(g)
 
         # --- stt
@@ -48,7 +52,7 @@ class SettingsDialog(QDialog):
         self.model.addItems(MODELS)
         self.model.setCurrentText(self._s.stt.model)
         self.device_kind = QComboBox()
-        self.device_kind.addItems(["cpu", "cuda", "auto"])
+        self.device_kind.addItems(["cpu", "cuda", "auto", "npu"])   # npu = Intel NPU (OpenVINO)
         self.device_kind.setCurrentText(self._s.stt.device)
         self.compute = QComboBox()
         self.compute.addItems(["int8", "int8_float32", "float32", "float16", "int8_float16"])
@@ -191,7 +195,39 @@ class SettingsDialog(QDialog):
         f.addRow("Key", self.worker_key)
         f.addRow(self.worker_test, self.worker_result)
         f.addRow("", self.milestones)
-        note = QLabel("Changes to the worker take effect after restarting the app.", objectName="Dim")
+        self.advisor = QCheckBox("Share approved major objectives with the 3520’s cloud advisor")
+        self.advisor.setChecked(w.advisor_enabled)
+        self.advisor.setToolTip("Requires data/advisor.json on the 3520. Objectives may contain private details.")
+        f.addRow("", self.advisor)
+        self.local_advisor = QCheckBox("Use Codex for 3591 tasks via the 3520")
+        self.local_advisor.setChecked(self._s.worker_local.advisor_enabled)
+        f.addRow("", self.local_advisor)
+        self.hermes_model = QComboBox()
+        self.hermes_model.setEditable(True)
+        self.hermes_model.addItem("")
+        hm = []
+        try:
+            hm = (hermes_model_lister or (lambda: []))()
+        except Exception as e:  # noqa: BLE001
+            self.hermes_model.setToolTip(f"Could not list the worker's models: {e}")
+        self.hermes_model.addItems(hm)
+        self.hermes_model.setCurrentText(w.hermes_model)
+        self.hermes_model.lineEdit().setPlaceholderText("Hermes's default")
+        self.hermes_effort = QComboBox()
+        for label, val in (("Hermes's default", ""), ("None (no thinking, fastest)", "none"),
+                           ("Minimal", "minimal"), ("Low", "low"), ("Medium", "medium"), ("High", "high"),
+                           ("Extra high (slowest)", "xhigh")):
+            self.hermes_effort.addItem(label, val)
+        self.hermes_effort.setCurrentIndex(max(0, self.hermes_effort.findData(w.hermes_effort)))
+        self.hermes_effort.setToolTip('For one task, say it: "do this on high effort".')
+        f.addRow("Hermes model", self.hermes_model)
+        f.addRow("Hermes effort", self.hermes_effort)
+        if open_models is not None:
+            models_btn = QPushButton("Manage models on both laptops…")
+            models_btn.clicked.connect(open_models)
+            f.addRow("", models_btn)
+        note = QLabel("Model and effort apply to new tasks. Other worker changes take effect after "
+                      "restarting the app.", objectName="Dim")
         f.addRow(note)
         root.addWidget(g)
 
@@ -214,6 +250,7 @@ class SettingsDialog(QDialog):
     def result_settings(self) -> Settings:
         s = self._s
         s.audio.input_device = self.device.currentData()
+        s.audio.speech_diagnostics = self.speech_diagnostics.isChecked()
         s.stt.model = self.model.currentText().strip() or "base.en"
         s.stt.device = self.device_kind.currentText()
         s.stt.compute_type = self.compute.currentText()
@@ -238,5 +275,9 @@ class SettingsDialog(QDialog):
         wk = s.worker
         wk.enabled = self.worker_on.isChecked()
         wk.url = self.worker_url.text().strip() or wk.url
+        wk.advisor_enabled = self.advisor.isChecked()
+        s.worker_local.advisor_enabled = self.local_advisor.isChecked()
         wk.announce_milestones = self.milestones.isChecked()
+        wk.hermes_model = self.hermes_model.currentText().strip()
+        wk.hermes_effort = self.hermes_effort.currentData() or ""
         return s

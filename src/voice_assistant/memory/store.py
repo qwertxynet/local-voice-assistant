@@ -18,6 +18,7 @@ database is the transcript: export writes it out as Markdown.
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import threading
@@ -136,6 +137,13 @@ class MemoryStore:
             cols = {r["name"] for r in self._db.execute("PRAGMA table_info(tasks)")}
             if "run_id" not in cols:      # added in Phase 6 (re-attach after a restart)
                 self._db.execute("ALTER TABLE tasks ADD COLUMN run_id TEXT")
+            ecols = {r["name"] for r in self._db.execute("PRAGMA table_info(task_events)")}
+            tcols = {r["name"] for r in self._db.execute("PRAGMA table_info(tasks)")}
+            if "computer" not in tcols:   # two Hermes workers (2026-12-18): which laptop runs the task
+                self._db.execute("ALTER TABLE tasks ADD COLUMN computer TEXT NOT NULL DEFAULT '3520'")
+            if "source" not in ecols:     # live journal (2026-12-18): who did it + structured details
+                self._db.execute("ALTER TABLE task_events ADD COLUMN source TEXT NOT NULL DEFAULT 'hermes'")
+                self._db.execute("ALTER TABLE task_events ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'")
         self.session_id: int | None = None
         self.closed = False
 
@@ -330,16 +338,16 @@ class MemoryStore:
 
     # -- background tasks ----------------------------------------------------------------
     def upsert_task(self, task_id: str, title: str, state: str, detail: str | None = None,
-                    run_id: str | None = None) -> None:
+                    run_id: str | None = None, computer: str | None = None) -> None:
         now = time.time()
         with self._lock:
             if self._q("SELECT 1 FROM tasks WHERE id=?", (task_id,)):
                 self._x("UPDATE tasks SET title=?, state=?, detail=COALESCE(?, detail), "
-                        "run_id=COALESCE(?, run_id), updated_at=? WHERE id=?",
-                        (title, state, detail, run_id, now, task_id))
+                        "run_id=COALESCE(?, run_id), computer=COALESCE(?, computer), updated_at=? WHERE id=?",
+                        (title, state, detail, run_id, computer, now, task_id))
             else:
-                self._x("INSERT INTO tasks(id, title, state, created_at, updated_at, detail, run_id) "
-                        "VALUES (?,?,?,?,?,?,?)", (task_id, title, state, now, now, detail, run_id))
+                self._x("INSERT INTO tasks(id, title, state, created_at, updated_at, detail, run_id, computer) "
+                        "VALUES (?,?,?,?,?,?,?,?)", (task_id, title, state, now, now, detail, run_id, computer or "3520"))
 
     def resumable_tasks(self) -> list[dict]:
         """Tasks that were running on the worker when the app last stopped."""
@@ -359,8 +367,21 @@ class MemoryStore:
             self.add_task_event(r["id"], "note", "The app restarted; it no longer follows this task.")
         return len(rows)
 
-    def add_task_event(self, task_id: str, kind: str, text: str) -> None:
-        self._x("INSERT INTO task_events(task_id, ts, kind, text) VALUES (?,?,?,?)", (task_id, time.time(), kind, text))
+    def add_task_event(self, task_id: str, kind: str, text: str, source: str = "hermes", meta: dict | None = None) -> None:
+        self._x("INSERT INTO task_events(task_id, ts, kind, text, source, meta) VALUES (?,?,?,?,?,?)",
+                (task_id, time.time(), kind, text, source, json.dumps(meta or {}, ensure_ascii=False)))
+
+    def search_task_events(self, query: str, task_id: str | None = None, limit: int = 12) -> list[sqlite3.Row]:
+        """Journal search (newest first): every word must appear in the text or its details."""
+        words = [w for w in re.findall(r"[\w.\-/\\:]+", query.lower()) if len(w) > 1][:6]
+        if not words:
+            return []
+        where = " AND ".join("(lower(text) LIKE ? OR lower(meta) LIKE ?)" for _ in words)
+        args: list = [x for w in words for x in (f"%{w}%", f"%{w}%")]
+        if task_id:
+            where += " AND task_id=?"
+            args.append(task_id)
+        return self._q(f"SELECT * FROM task_events WHERE {where} ORDER BY id DESC LIMIT ?", (*args, limit))
 
     def active_tasks(self) -> list[sqlite3.Row]:
         marks = ",".join("?" * len(ACTIVE_TASK_STATES))

@@ -431,3 +431,122 @@ Run with `tools/model_compare.py`; full answers are in `docs/benchmarks/models-3
   - A false "Hermes is running…" claim, or an "I'm asking the big model" with no task, gets a spoken correction.
 - **Checked:** test in tests/test_tasks.py; real 4B with tools/idle_check.py: 4/4 honest, and Hermes isn't
   mentioned when off-topic. bluff_check is still 15/15 and all 115 tests pass on the 3591.
+
+## Desktop test review (2026-12-17)
+
+What the 35B did in "Run Desktop App Launch Test" (13 min, stopped by the user):
+- 5:32–5:39: read a ~13,100-token prompt (Hermes's system prompt ~4k + tool definitions ~9k)
+  on the 3520's CPU: 388 s before the first word. Only 14% of it came from Ollama's cache.
+- Its brief never said which app to open. The first test's brief said "a text editor or
+  calculator"; the retry brief said "use the same testing procedure as before", and its context
+  was chatter, including the assistant's false "he wasn't able to launch the app".
+- So it guessed: listed its work folder, opened app.nousresearch.com in its own browser
+  (installing Chromium first), wrote wrong browser imports twice, took an empty screenshot,
+  ran netstat and web-searched "Hermes desktop app launch test". It never opened an app.
+- Each step after the first took 42–71 s of model time; tool time was seconds.
+
+Fixed: a new task's brief writer now sees the last 3 tasks' real objectives and must copy
+them for "run it again"; Hermes's context is the earlier tasks + the user's own words only
+(no assistant chatter, no app notices). Real 4B: 3/3 retry briefs kept "text editor or
+calculator". Test: test_a_retry_brief_carries_the_earlier_task_and_only_the_users_words.
+Also: the assistant's stop_task now refuses unless the user's words ask to stop or cancel.
+
+Not changed (Hermes config, needs the user's OK): fewer tools for API runs
+(platform_toolsets) would cut the ~9k tokens of tool definitions; untested whether the
+api_server platform honours it.
+
+### Fewer tools up front (2026-12-17, Hermes config change approved by the user)
+`tools.tool_search.defer` in `%LOCALAPPDATA%\hermes\config.yaml` now also hides delegate_task,
+manage_connections, skill_manage, browser_exec, execute_code, memory and vision_analyze until the
+model asks (backup: config.yaml.bak-20261217-before-defer). Hermes now shows 9 tools, not 16.
+- First read: 7,681 tokens, down from 13,139 (-42%).
+- Hello task from the phone: first step after 36 s, done in 110 s (4 model steps, 3 tools).
+  The 36 s is with a warm cache (95%): my stopped run had just read the same opening.
+- Cold (nothing cached), the first read was still going after 248 s; expected ~4 min, was 6.5.
+- Warm starts need the model still loaded (Ollama unloads it after 5 idle minutes) and the same
+  opening text (Hermes's prompt includes the date, so the first task of a day is always cold).
+
+## Models and effort (2026-12-17, plan: docs/MODELS-PLAN.md)
+Built:
+- Settings > Background worker: "Hermes model" and "Hermes effort" (apply to new tasks), and
+  "Manage models on both laptops…" (Models window: list, Add by name, Add from .gguf file,
+  Load/Unload, Remove with a confirmation that says the files are deleted).
+- Phone: MODELS tab with Chat model (3591), Hermes model (3520) and Hermes effort.
+- Per task by voice: "on high effort", "max effort", "no thinking" etc. (only the user's words).
+- Model and effort go with each run (`model`, `model_options.reasoning`); Hermes's config isn't changed.
+- Model service on the 3520 (`python -m voice_assistant.models.service`, port 8643): listens on the
+  Tailscale address only, accepts only the 3591's address and its key (data/modelhost_key.txt,
+  copied to the 3591). Kept running by scripts/modelhost-supervisor.ps1 (start: modelhost-start.ps1).
+  Optional extra: scripts/modelhost-firewall.ps1 (needs admin approval) — not applied yet.
+Measured (same small question, 35B through Hermes):
+- none: 0 characters of thinking, wrong answer; high: 836 characters, right answer;
+  default (medium): 5,954 characters. So "none" really turns thinking off, but low/medium/high
+  did not scale in this one sample: Ollama may treat every level above none as "thinking on".
+Tests: test_models.py (fake Ollama + real service), phone Models tab test. 3591: 126 passed.
+Real check: the 3591's Models window listed both laptops' real models through the service.
+Not tested yet by hand: switching on the real phone; a real Hermes task on another model.
+
+## Phone page crash and "said it, didn't start it" (2026-12-17 evening)
+- Phone stuck on "Connecting to the laptop…": my reconnect edit deleted ~190 lines of app.js
+  (handle(), showEmptyHint() etc.), so the script crashed on load. Restored from the committed copy.
+  New test: test_the_real_phone_page_runs_pairs_connects_and_talks runs the real page in a headless
+  Edge/Chromium (tests/headless.py, DevTools protocol over aiohttp, no new packages); Chromium
+  installed on the 3591 for it. Verified it fails on the broken script.
+- Chat model promised Hermes work without calling delegate_task (replaying the user's request with
+  their real history: 1 call in 6; without history: every time). The app now starts the task itself
+  when the user's own words plainly ask for Hermes work, or say yes to an offer of it, and nothing was
+  started (not when the reply asks a question back, or for questions about Hermes). Replay: 5 of 5.
+- Note: a "tell me everything he knows" request runs as a normal task, not a plan to approve.
+- Chat review fixes (19:30–19:37 test): "ask Hermes where/what…" never starts a task; "send that
+  task to Hermes" is recognised; a run that only wrote a NOTE and did nothing is FAILED, not finished;
+  the idle briefing names Hermes's work folder (worker.work_dir) and says a failed task saved no files;
+  models whose context is below 16,384 tokens are marked "not set up for Hermes" (Models window, phone
+  list, warning on switch) — the plain Qwen3.6-abliterated:35b runs at 4,096 and cut Hermes's prompt to
+  2,050 tokens; phone Start/Approve/Stop buttons are logged (the 19:31:49 early start had no log, most
+  likely the Start button). Hermes model/effort set back to Hermes's defaults.
+
+## Hermes Direct and Logs (2026-12-17, plan: docs/DIRECT-LOGS-PLAN.md)
+- Phone: TALK, TASKS, MORE; MORE holds DIRECT, LOGS, MODELS. Laptop: "Hermes Direct" and "Logs" buttons.
+- Direct (src/voice_assistant/direct.py): Agent = a Hermes run with the exact words plus
+  conversation_history (verified in Hermes's api_server_runs.py), no instructions/brief; Model only =
+  POST /chat on the 3520 model service (always a Hermes-ready model). Voice goes to Direct only while
+  Direct's mic is on (TurnManager.divert); replies read aloud (toggle). Not saved to the assistant's memory.
+- Logs (src/voice_assistant/logs.py): assistant / hermes / models / prompts, 1,000 lines each in memory;
+  Save writes assistant_log.txt, hermes_log.txt, model_log.txt, rawprompt_log.txt to data/ (phone also
+  downloads it). 3520 service: GET /logs/hermes (that file only), GET /activity, POST /chat.
+- Live checks: Model only via the real 35B: "direct chat works" in 68 s (cold load). Agent: "capital of
+  Iraq" 252 s cold, follow-up "how many people live there?" answered about Baghdad in 18 s.
+- Tests: 139 pass on both laptops (incl. the real page in headless Edge/Chromium: Logs + Direct).
+
+### Tool names leaking into Hermes's brief (2026-12-17, found in the user's phone test)
+- "Create a text file that says hello world": the 4B replied "I'll use the delegate_task function" without
+  calling it; "Start the task now" then auto-started the task with the request "Start the task now." and the
+  brief writer copied "use the delegate_task function" from the reply. Hermes has its own delegate_task
+  (spawns a helper agent), so it spawned one for a one-line file: done in 17 min instead of a few.
+- Fixes: the brief writer never sees lines naming the app's tools and its output is scrubbed of them
+  (coordinator.scrub_tool_talk / scrub_brief); "start the task now" finds the last real request even when
+  it doesn't mention Hermes (desk._request_from); the chat model is told never to say tool names.
+
+### Why warm tasks still start slowly (2026-12-17, unresolved)
+- Keep-loaded on (35B pinned): first step still 267-290 s every task (7,821 tokens re-read each time).
+- Within a task Ollama reuses 96-100% of the prompt; across tasks 0%, even back to back with nothing
+  else sent to Ollama in between. Turning off Hermes's AI session titles didn't change it (reverted).
+- Ollama itself reuses a repeated opening across separate requests (3,765-token test: 104 s, then 7.8 s),
+  so Hermes's first request must differ near its start between tasks. Hermes's stored system-prompt hash
+  is the same per task and it doesn't add the session id; the difference isn't found yet.
+- Next step (needs the user's OK, it's a Hermes config change): briefly point Hermes at a logging relay on
+  127.0.0.1 to capture two tasks' first requests and diff them; then revert.
+
+### Cause found: why every Hermes task re-reads its instructions (2026-12-18)
+- Relay capture: task A and task B first requests are byte-identical (17,114-char system prompt, same 12 tools, same options); only the final user message differs. Hermes is not the cause.
+- The 35B is `qwen35moe` (hybrid, recurrent state). Ollama 0.40 runs it with llama.cpp's server, which can only resume from context checkpoints. Checkpoints are created near the END of each prompt (e.g. 6904, 7156...), never at the end of the shared system prompt (~7,100 tokens). Ollama's server.log shows "forcing full prompt re-processing due to lack of cache data (likely due to SWA or hybrid/recurrent memory)" when a new task diverges before the first checkpoint.
+- Next: test llama.cpp checkpoint spacing (`LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT` / `--checkpoint-min-step`, `LLAMA_ARG_CTX_CHECKPOINTS`) as Ollama env vars, or prime the cache so a checkpoint lands at the system-prompt boundary. Ask Hermes (35B) for a second opinion.
+- Hermes config restored from `config.yaml.bak-20261218-before-relay` (base_url back to 11434), gateway restarted, relay stopped. Task B of the capture test was cut off by the restore.
+
+
+## Fast execution and troubleshooting upgrade (2026-12-18)
+Built and measured; details, setup, safety boundaries, before/after numbers and limitations in
+[FAST-EXEC.md](FAST-EXEC.md). Headlines: "make a Hello World file on the other laptop" 426–489 s → 6.7–8.8 s
+(no Hermes); Hermes's second task in a row starts in 31 s instead of ~4½ min (Ollama snapshot spacing on the 3520,
+`LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT=2048`, `LLAMA_ARG_CTX_CHECKPOINTS=16`); live task journal with real error
+output; instructions tracked to an acknowledgement; live captions on the 3591's NPU.

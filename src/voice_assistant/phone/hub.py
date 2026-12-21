@@ -72,6 +72,7 @@ class PhoneHub:
                  allowed_login: str = "", on_command: Callable[[str, dict], None] = lambda cid, m: None,
                  on_audio: Callable[[str, bytes], None] = lambda cid, b: None,
                  snapshot: Callable[[], dict] = dict, on_clients: Callable[[], None] = lambda: None,
+                 on_photo: Callable[[str, bytes, str, str], None] = lambda dev_id, data, mime, caption: None,
                  owner_lookup: Callable[[], str | None] = tailscale_owner, host: str = "127.0.0.1"):
         self.book = book
         self.port = port
@@ -83,6 +84,7 @@ class PhoneHub:
         self.on_audio = on_audio
         self.snapshot = snapshot
         self.on_clients = on_clients
+        self.on_photo = on_photo
         self.clients: dict[str, Client] = {}
         self.active: str | None = None          # the client whose mic/speaker is in use
         self.error: str | None = None
@@ -109,14 +111,28 @@ class PhoneHub:
             self._ready.set()
             return
         self._ready.set()
+        self._loop.create_task(self._keepalive())
         self._loop.run_forever()
+
+    async def _keepalive(self) -> None:
+        """A small message every 15 s, so the page can tell a live connection from a dead one
+        (a phone can keep a socket that silently stopped working)."""
+        while True:
+            await asyncio.sleep(15)
+            for c in list(self.clients.values()):
+                try:
+                    await c.ws.send_str('{"type":"ping"}')
+                except Exception:  # noqa: BLE001
+                    pass
 
     async def _serve(self) -> None:
         from aiohttp import web
 
-        app = web.Application(middlewares=[web.middleware(lambda request, handler: self._identity(request, handler))], client_max_size=64 * 1024)
+        app = web.Application(middlewares=[web.middleware(lambda request, handler: self._identity(request, handler))], client_max_size=12 * 1024 * 1024)
         app.router.add_get("/ws", self._ws)
         app.router.add_post("/api/pair", self._pair)
+        app.router.add_post("/api/photo", self._photo)
+        app.router.add_post("/api/client-error", self._client_error)
         app.router.add_get("/", self._static)
         app.router.add_get("/{name}", self._static)
         self._runner = web.AppRunner(app, access_log=None)
@@ -172,7 +188,10 @@ class PhoneHub:
             log.warning("phone request refused: %s", why)
             return web.Response(status=403, text=why)
         request["login"] = why
-        return await handler(request)
+        resp = await handler(request)
+        if request.path in ("/", "/ws", "/pair"):
+            log.info("phone request: %s %s -> %s", request.method, request.path, getattr(resp, "status", "?"))
+        return resp
 
     # -- HTTP --------------------------------------------------------------------------
     async def _static(self, request):
@@ -186,9 +205,18 @@ class PhoneHub:
         headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
                    "Referrer-Policy": "no-referrer"}
         if name == "index.html":
-            headers["Content-Security-Policy"] = ("default-src 'self'; connect-src 'self'; img-src 'self' data:; "
+            headers["Content-Security-Policy"] = ("default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; "
                                                   "style-src 'self'; script-src 'self'; media-src 'self' blob:")
         return web.Response(body=path.read_bytes(), content_type=ctype.split(";")[0], headers=headers)
+
+    async def _client_error(self, request):
+        """The phone page reports its own script errors here, so they show in the laptop's log."""
+        from aiohttp import web
+
+        raw = (await request.content.read(4000)).decode("utf-8", "replace")
+        text = " ".join(raw.split())[:1500]
+        (log.info if text.startswith(("page started:", "ws ")) else log.warning)("phone page: %s", text)
+        return web.Response(status=204)
 
     async def _pair(self, request):
         from aiohttp import web
@@ -200,6 +228,52 @@ class PhoneHub:
         token, msg = self.book.pair(str(body.get("code", "")), str(body.get("name", "")), request["login"])
         return web.json_response({"ok": token is not None, "token": token, "message": msg},
                                  status=200 if token else 403)
+
+    async def _photo(self, request):
+        from aiohttp import web
+
+        token = request.headers.get("X-Phone-Token", "").strip()
+        dev = self.book.check(token)
+        if dev is None:
+            return web.json_response({"ok": False, "message": "This phone isn't paired (or was removed)."}, status=401)
+        ctype = request.content_type or ""
+        if not ctype.startswith("multipart/"):
+            return web.json_response({"ok": False, "message": "Expected multipart photo upload."}, status=400)
+        max_bytes = 10 * 1024 * 1024
+        data = bytearray()
+        mime = ""
+        caption = ""
+        try:
+            reader = await request.multipart()
+            while (part := await reader.next()) is not None:
+                if part.name == "photo":
+                    mime = (part.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                    while True:
+                        chunk = await part.read_chunk(64 * 1024)
+                        if not chunk:
+                            break
+                        data.extend(chunk)
+                        if len(data) > max_bytes:
+                            return web.json_response({"ok": False, "message": "Photo exceeds 10 MB limit."}, status=413)
+                elif part.name == "caption":
+                    caption = (await part.read(decode=True))[:2000].decode("utf-8", "replace").strip()[:1000]
+        except Exception as exc:  # noqa: BLE001
+            return web.json_response({"ok": False, "message": f"Invalid photo upload: {exc}"}, status=400)
+        raw = bytes(data)
+        if not raw:
+            return web.json_response({"ok": False, "message": "No photo data received."}, status=400)
+        if raw.startswith(b"\xff\xd8\xff"):
+            mime = "image/jpeg"
+        elif raw.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime = "image/png"
+        elif raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+            mime = "image/webp"
+        elif mime not in ("image/jpeg", "image/png", "image/webp"):
+            return web.json_response({"ok": False, "message": "Unsupported image format (use JPEG, PNG, or WebP)."}, status=400)
+        caption = caption or "What is in this photo?"
+        self.on_photo(dev.id, raw, mime, caption)
+        log.info("phone photo received from %s: %d bytes (%s)", dev.name, len(raw), mime)
+        return web.json_response({"ok": True, "bytes": len(raw)})
 
     # -- WebSocket ---------------------------------------------------------------------
     def _origin_ok(self, request) -> bool:
@@ -216,7 +290,7 @@ class PhoneHub:
                         request.headers.get("Host"))
             return web.Response(status=403, text="Bad origin.")
         t0 = time.monotonic()
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=256 * 1024)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1024 * 1024)
         await ws.prepare(request)
         try:
             first = await ws.receive(timeout=AUTH_TIMEOUT_S)
@@ -226,8 +300,11 @@ class PhoneHub:
         dev = self.book.check(str(msg.get("token", ""))) if msg.get("type") == "auth" else None
         if dev is None:
             log.warning("phone socket refused: %s", "bad token" if msg.get("type") == "auth" else "no auth message in time")
-            await ws.send_json({"type": "auth", "ok": False, "message": "This phone isn't paired (or was removed)."})
-            await ws.close(code=4401)
+            try:
+                await ws.send_json({"type": "auth", "ok": False, "message": "This phone isn't paired (or was removed)."})
+                await ws.close(code=4401)
+            except Exception:  # noqa: BLE001 - the page already left (e.g. reloaded mid-connect)
+                pass
             return ws
         self.book.touch_save()
         client = Client(id=secrets.token_hex(4), device_id=dev.id, name=dev.name, ws=ws)
@@ -273,6 +350,16 @@ class PhoneHub:
     def _submit(self, coro_fn) -> None:
         if self._loop and self._loop.is_running():
             self._loop.call_soon_threadsafe(lambda: asyncio.ensure_future(coro_fn()))
+
+    def reply(self, cid: str, event: dict) -> None:
+        async def go():
+            client = self.clients.get(cid)
+            if client is not None:
+                try:
+                    await client.ws.send_str(json.dumps(event))
+                except (ConnectionError, RuntimeError):
+                    pass
+        self._submit(go)
 
     def emit(self, event: dict) -> None:
         data = json.dumps(event)

@@ -29,7 +29,10 @@ Return JSON:
 - constraints: requirements and limits the user stated or clearly implied (technology, style, scope). Don't invent preferences.
 - deliverables: concrete things to hand back (files, a report, a working script...).
 - acceptance_tests: checks that prove it's done right, runnable where possible (e.g. "running X prints Y", "page loads with no console errors").
-- plan_summary: 1 to 3 plain spoken sentences describing how the agent will approach it, for the user to approve."""
+- plan_summary: 1 to 3 plain spoken sentences describing how the agent will approach it, for the user to approve.
+If the request refers to an earlier task ("run the test again", "try that again", "do it"), copy that task's
+objective and every concrete detail (which app, file, page, wording) into this brief: the agent can't see
+earlier tasks. Never write "the same procedure as before". Ignore lines that only describe status."""
 
 
 class BriefWriter:

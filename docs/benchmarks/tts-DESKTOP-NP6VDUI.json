@@ -1,0 +1,74 @@
+[
+ {
+  "model": "kokoro-v1.0.onnx",
+  "provider": "CPUExecutionProvider",
+  "threads": 4,
+  "load_s": 4.0,
+  "rows": [
+   {
+    "words": 3,
+    "synth_ms": 842,
+    "audio_s": 1.37,
+    "rtf": 0.617
+   },
+   {
+    "words": 13,
+    "synth_ms": 2138,
+    "audio_s": 4.18,
+    "rtf": 0.512
+   },
+   {
+    "words": 23,
+    "synth_ms": 3955,
+    "audio_s": 8.19,
+    "rtf": 0.483
+   }
+  ]
+ },
+ {
+  "model": "kokoro-v1.0.onnx",
+  "provider": "CPUExecutionProvider",
+  "threads": 8,
+  "load_s": 2.5,
+  "rows": [
+   {
+    "words": 3,
+    "synth_ms": 1144,
+    "audio_s": 1.37,
+    "rtf": 0.838
+   },
+   {
+    "words": 13,
+    "synth_ms": 2285,
+    "audio_s": 4.18,
+    "rtf": 0.547
+   },
+   {
+    "words": 23,
+    "synth_ms": 4485,
+    "audio_s": 8.19,
+    "rtf": 0.548
+   }
+  ]
+ },
+ {
+  "model": "kokoro-v1.0.int8.onnx",
+  "threads": 4,
+  "error": "[ONNXRuntimeError] : 3 : NO_SUCHFILE : Load model from C:\\Users\\spitd\\claude\\voice-assistant\\data\\models\\kokoro\\kokoro-v1.0.int8.onnx failed:Load model C:\\Users\\spitd\\claude\\voice-assistant\\data\\model"
+ },
+ {
+  "model": "kokoro-v1.0.int8.onnx",
+  "threads": 8,
+  "error": "[ONNXRuntimeError] : 3 : NO_SUCHFILE : Load model from C:\\Users\\spitd\\claude\\voice-assistant\\data\\models\\kokoro\\kokoro-v1.0.int8.onnx failed:Load model C:\\Users\\spitd\\claude\\voice-assistant\\data\\model"
+ },
+ {
+  "model": "kokoro-v1.0.fp16.onnx",
+  "threads": 4,
+  "error": "[ONNXRuntimeError] : 3 : NO_SUCHFILE : Load model from C:\\Users\\spitd\\claude\\voice-assistant\\data\\models\\kokoro\\kokoro-v1.0.fp16.onnx failed:Load model C:\\Users\\spitd\\claude\\voice-assistant\\data\\model"
+ },
+ {
+  "model": "kokoro-v1.0.fp16.onnx",
+  "threads": 8,
+  "error": "[ONNXRuntimeError] : 3 : NO_SUCHFILE : Load model from C:\\Users\\spitd\\claude\\voice-assistant\\data\\models\\kokoro\\kokoro-v1.0.fp16.onnx failed:Load model C:\\Users\\spitd\\claude\\voice-assistant\\data\\model"
+ }
+]

@@ -237,9 +237,53 @@ def test_hermes_task_from_chat_to_announcement(qtbot, tmp_path, quiet, monkeypat
         holder["desk"] = ToolDesk(win.coordinator, win._recent_context)
         win.text_input.setText("write me a script that renames my photos by date")
         win.send_text()
-        qtbot.waitUntil(lambda: "Handed it to Hermes." in win.transcript.assistant_texts(), timeout=5000)
+        # the start confirmation is said word for word (SAY EXACTLY), not in the model's words
+        said = "Started Photo rename script on the 3520 with the big Hermes. You can follow it in Tasks."
+        qtbot.waitUntil(lambda: said in win.transcript.assistant_texts(), timeout=5000)
         qtbot.waitUntil(lambda: "Hermes finished the rename script." in win.transcript.assistant_texts(), timeout=8000)
         system = [b.body.text() for b in win.transcript.findChildren(Bubble) if b.who == "system"]
         assert any("handed to Hermes" in t for t in system) and any("finished" in t for t in system)
         assert win.coordinator.tasks and list(win.coordinator.tasks.values())[0].state == "completed"
         win.close()
+
+
+def test_local_worker_available_without_big_worker(qtbot, tmp_path, quiet, fake_ollama, monkeypatch):
+    from test_tasks import FakeWorker
+    worker = FakeWorker()
+    worker.health = lambda: (True, 'local connected')
+    worker.close = lambda: None
+    monkeypatch.setattr(MainWindow, '_make_local_worker', lambda self, factory: worker)
+    win, _ = _window(qtbot, tmp_path, quiet(.1), fake_ollama, worker_factory=lambda s: None)
+    assert win.coordinator is not None
+    assert win.coordinator.workers == {'3591': worker}
+    assert win.tasks_btn.isEnabled()
+    win.close()
+
+
+def test_face_input_opens_with_camera_off(qtbot, tmp_path, quiet, fake_ollama):
+    from PySide6.QtCore import QProcess
+    win,_=_window(qtbot,tmp_path,quiet(.1),fake_ollama)
+    win.face_btn.click()
+    assert win._face_dialog.isVisible()
+    assert win._face_dialog.process.state() == QProcess.NotRunning
+    assert not win._face_dialog.arm.isChecked()
+    win._face_dialog.close()
+    win.face_btn.click()
+    assert win._face_dialog.isVisible() and win._face_dialog._watchdog.isActive()
+    win.close()
+
+
+def test_announcement_dedupe_cooldown(qtbot, tmp_path, quiet, fake_ollama, monkeypatch):
+    from voice_assistant.ui import main_window as mw_mod
+    win, _ = _window(qtbot, tmp_path, quiet(.1), fake_ollama)
+    now = [1000.0]
+    monkeypatch.setattr(mw_mod.time, "time", lambda: now[0])
+    msg = "Hermes wants permission on 'Task': run ls."
+    win._queue_announcement(None, msg, "high")
+    now[0] += 30.0
+    win._queue_announcement(None, msg, "high")
+    assert len(win._announce_queue) == 1
+    now[0] += 35.0
+    win._queue_announcement(None, msg, "high")
+    assert len(win._announce_queue) == 2
+    win.close()

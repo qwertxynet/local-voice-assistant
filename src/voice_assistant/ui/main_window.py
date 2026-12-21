@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 import os
 import threading
 import time
@@ -25,8 +26,12 @@ from ..stt.streaming import TranscriptUpdate
 from ..tasks.brief import BriefWriter
 from ..tasks.coordinator import TaskCoordinator
 from ..tasks.desk import ToolDesk, live_status
-from ..tasks.tools import TOOL_RULES, TOOLS
+from ..tasks.tools import QUICK_TOOLS, TOOL_RULES, TOOLS
+from ..tasks.fastdesk import simple_request, FastDesk
+from ..tasks.desk import says_yes
+from ..fasttools import FastTools
 from ..tasks.worker import HermesWorker
+from ..models.manager import OllamaModels, RemoteModels
 from .memory_dialog import MemoryDialog
 from .tasks_dialog import TasksDialog
 from .phone_dialog import PhoneDialog
@@ -108,6 +113,9 @@ def _default_speaker(settings: Settings, callbacks: SpeakerCallbacks):
 
 
 class MainWindow(QMainWindow):
+    direct_event = Signal(dict)
+    log_event = Signal(str, list)
+
     def __init__(self, store: SettingsStore, pipeline_factory=None, device_lister=None,
                  agent_factory=None, model_lister=None, check_ollama: bool = True,
                  speaker_factory=None, output_lister=None, memory_factory=None, summarizer: bool = True,
@@ -148,20 +156,37 @@ class MainWindow(QMainWindow):
         self.coordinator = None
         self._worker_note = None
         worker = self._make_worker(worker_factory)
-        if worker is not None:
+        local_worker = self._make_local_worker(worker_factory)
+        if worker is not None or local_worker is not None:
+            self._worker_note = None
             self.coordinator = TaskCoordinator(
                 worker, BriefWriter(self.settings.assistant), store=self.memory,
                 on_update=self.abridge.task_update.emit,
-                announce=lambda t, text, imp: self.abridge.announce.emit(t, text, imp))
+                announce=lambda t, text, imp: self.abridge.announce.emit(t, text, imp),
+                defaults=self._worker_defaults,
+                files_fn=self._worker_file_tool,
+                local_advisor=lambda: self._remote_models() if self.settings.worker_local.advisor_enabled else None,
+                advisor=lambda: self._remote_models() if self.settings.worker.advisor_enabled else None,
+                workers={"3591": local_worker} if local_worker is not None else None)
+            self.coordinator.chat_model = lambda: self.settings.assistant.model
+            self.coordinator.restore_history()
         self._resume_tasks()
         self._announce_queue: list[tuple[float, str, str]] = []   # (time, text, importance)
         self._last_milestone = 0.0
-        desk = ToolDesk(self.coordinator, self._recent_context) if self.coordinator else None
+        self._recent_announcements: dict[str, float] = {}
+        self.fast = FastDesk(FastTools(data_dir=data_dir(), label="this laptop (3591)"), self._remote_models, says_yes,
+                             busy_files=self._hermes_busy_files, logs_fn=self._log_lines,
+                             on_action=self._journal_fast) if self.settings.assistant.fast_tools else None
+        if self.fast:
+            self.fast.tracker = self.coordinator
+        desk = ToolDesk(self.coordinator, self._recent_context, fast=self.fast) if self.coordinator else self.fast
+        tools = (TOOLS if self.coordinator else []) + (QUICK_TOOLS if self.fast else [])
         afactory = agent_factory or (lambda s, cb: ConversationAgent(
             s.assistant, cb, memory=self.memory, memory_settings=s.memory,
-            tools=TOOLS if desk else None, tool_handler=desk, tool_rules=TOOL_RULES,
-            live_note=(lambda text: live_status(self.coordinator, text)) if desk else None,
-            promise_hook=desk.kept_promise if desk else None))
+            tools=tools or None, tool_handler=desk, tool_rules=TOOL_RULES,
+            live_note=(lambda text: live_status(self.coordinator, text)) if self.coordinator else None,
+            promise_hook=desk.kept_promise if self.coordinator else None,
+            think_first=simple_request if self.fast is not None else None))
         self.agent = afactory(self.settings, self.turns.wrap_agent_callbacks(self.abridge.callbacks()))
         self.turns.agent = self.agent
         self._agent_state = "idle"
@@ -169,8 +194,14 @@ class MainWindow(QMainWindow):
         self._hearing = False
         self.summarizer = None
         if self.memory is not None and summarizer:
+            client = None
+            if self.settings.memory.summary_device.lower() == "npu":
+                from ..memory.npu_llm import BackgroundModel
+                client = BackgroundModel(data_dir() / "models" / "ov" / "Phi-3.5-mini-instruct-int4-cw-ov",
+                                         OllamaClient(self.settings.assistant.ollama_url, timeout=300))
             self.summarizer = Summarizer(self.memory, self.settings.assistant, self.settings.memory,
-                                         is_busy=self._is_busy, on_update=self.abridge.memory_changed.emit)
+                                         is_busy=self._is_busy, client=client,
+                                         on_update=self.abridge.memory_changed.emit)
             self.summarizer.start()
         self._output_lister = output_lister or _list_output_labels
         self._device_lister = device_lister or _list_device_labels
@@ -188,6 +219,7 @@ class MainWindow(QMainWindow):
             self.transcript.add_system(f"⚠ {self._memory_error}. This conversation won't be remembered.")
         if self._worker_note:
             self.transcript.add_system(self._worker_note)
+        self._start_logs_and_direct()
         self._start_phone(phone_factory)
         self._announce_timer = QTimer(self)
         self._announce_timer.timeout.connect(self._deliver_announcements)
@@ -217,6 +249,8 @@ class MainWindow(QMainWindow):
         self.engine_label = QLabel("Speech model not loaded", objectName="Dim")
         self.llm_label = QLabel(self.settings.assistant.model, objectName="Dim")
         self.voice_label = QLabel("Voice off" if self.speaker is None else "Voice loading…", objectName="Dim")
+        from .usage_pie import UsagePieWidget
+        self.usage_pie = UsagePieWidget(size=42)
         hl.addWidget(title)
         hl.addSpacing(12)
         hl.addWidget(self.pill)
@@ -228,6 +262,8 @@ class MainWindow(QMainWindow):
             lbl.setAlignment(Qt.AlignRight)
             info.addWidget(lbl)
         hl.addLayout(info)
+        hl.addSpacing(10)
+        hl.addWidget(self.usage_pie)
         root.addWidget(header)
 
         self.transcript = TranscriptView()
@@ -300,6 +336,15 @@ class MainWindow(QMainWindow):
         self.phone_label = QLabel("", objectName="Dim")
         row2.addWidget(self.phone_label)
         row2.addWidget(self.phone_btn)
+        self.direct_btn = QPushButton("Hermes Direct")
+        self.direct_btn.setToolTip("Talk to the big model directly: your exact words, no rewriting")
+        row2.addWidget(self.direct_btn)
+        self.logs_btn = QPushButton("Logs")
+        self.logs_btn.setToolTip("Everything behind the scenes, live")
+        row2.addWidget(self.logs_btn)
+        self.face_btn = QPushButton("Face input")
+        self.face_btn.setToolTip("Calibrate optional local gaze and facial triggers")
+        row2.addWidget(self.face_btn)
         row2.addWidget(self.memory_btn)
         row2.addWidget(self.settings_btn)
         fl.addLayout(row2)
@@ -323,6 +368,8 @@ class MainWindow(QMainWindow):
         a.reply_start.connect(lambda rid: self._to_phone({"type": "reply_start", "id": rid}))
         a.token.connect(lambda rid, text: self._to_phone({"type": "token", "id": rid, "text": text}))
         self.phone_btn.clicked.connect(self.open_phone)
+        self.direct_btn.clicked.connect(self.open_direct)
+        self.logs_btn.clicked.connect(self.open_logs)
         a.reply_done.connect(self._on_reply_done)
         a.error.connect(self._on_error)
         a.health.connect(self._on_health)
@@ -338,6 +385,7 @@ class MainWindow(QMainWindow):
         b.speech_start.connect(lambda _u: self.summarizer and self.summarizer.activity())
         self.mic_btn.clicked.connect(self.toggle_listening)
         self.settings_btn.clicked.connect(self.open_settings)
+        self.face_btn.clicked.connect(self.open_face_input)
         self.device_combo.activated.connect(self._device_chosen)
         self.text_input.returnPressed.connect(self.send_text)
         self.send_btn.clicked.connect(self.send_text)
@@ -438,7 +486,8 @@ class MainWindow(QMainWindow):
             outputs = []
         dlg = SettingsDialog(self.settings, [self.device_combo.itemData(i)
                                              for i in range(1, self.device_combo.count())], self,
-                             model_lister=self._model_lister, output_devices=outputs)
+                             model_lister=self._model_lister, output_devices=outputs,
+                             hermes_model_lister=self._hermes_model_names, open_models=self.open_models)
         if dlg.exec():
             old_model = self.settings.assistant.model
             self.settings = dlg.result_settings()
@@ -546,6 +595,113 @@ class MainWindow(QMainWindow):
         self._sync_voice_btn()
 
     # -- background tasks (Hermes) --------------------------------------------
+    # -- models on both laptops ----------------------------------------------------------
+    def model_sources(self) -> list:
+        """This laptop's Ollama, plus the worker laptop's through its model service (if set up)."""
+        sources = [OllamaModels(self.settings.assistant.ollama_url, "this laptop (chat)")]
+        remote = self._remote_models()
+        if remote is not None:
+            sources.append(remote)
+        return sources
+
+    def _log_lines(self, channel: str, n: int) -> list[str]:
+        hub = getattr(self, "logs", None)
+        return [e["text"] for e in hub.recent(channel, n)] if hub is not None else []
+
+    def _hermes_busy_files(self) -> set[str]:
+        """File names the running Hermes task touched in the last 10 minutes (no clashing writes)."""
+        return self.coordinator.busy_files() if self.coordinator else set()
+
+    def _worker_file_tool(self, tool: str, path: str) -> dict:
+        r = self._remote_models()
+        if r is None:
+            raise RuntimeError("the worker laptop's tool service isn't set up")
+        return r.tool(tool, {"path": path}, timeout=15)
+
+    def _journal_fast(self, name: str, args: dict, result: dict) -> None:
+        if self.coordinator is not None:
+            self.coordinator.journal_fast(name, args, result)
+
+    def _remote_models(self):
+        w = self.settings.worker
+        key = data_dir() / w.models_key_file
+        if not w.models_url or not key.exists():
+            return None
+        remote = RemoteModels(w.models_url, key.read_text(encoding="utf-8").strip(), "worker laptop (Hermes)")
+        remote.advisor_bridge = w.advisor_bridge
+        return remote
+
+    def _hermes_model_names(self) -> list[str]:
+        r = self._remote_models()
+        return [m.name for m in r.info().models] if r is not None else []
+
+    def _hermes_unready(self, name: str) -> bool:
+        try:
+            r = self._remote_models()
+            m = next((m for m in r.info().models if m.name == name), None) if r else None
+            return bool(m and not m.hermes_ready)
+        except Exception:  # noqa: BLE001 - only a warning
+            return False
+
+    def models_in_use(self) -> set[str]:
+        return {self.settings.assistant.model, self.settings.worker.hermes_model} - {""}
+
+    @Slot()
+    def open_models(self) -> None:
+        if getattr(self, "_models_dlg", None) is None:
+            from .models_dialog import ModelsDialog
+            self._models_dlg = ModelsDialog(self.model_sources(), self.models_in_use, self)
+        self._models_dlg.show()
+        self._models_dlg.raise_()
+
+    def set_models(self, chat_model: str | None = None, hermes_model: str | None = None,
+                   hermes_effort: str | None = None, local_hermes_model: str | None = None) -> str:
+        """Change the chat model / Hermes model / effort (from Settings or the phone). Keeps the conversation."""
+        changed = []
+        if chat_model and chat_model != self.settings.assistant.model:
+            self.settings.assistant.model = chat_model
+            self.agent.update_settings(self.settings.assistant)
+            self.llm_label.setText(chat_model)
+            self._check_ollama()
+            changed.append(f"chat model {chat_model}")
+        if hermes_model is not None and hermes_model != self.settings.worker.hermes_model:
+            self.settings.worker.hermes_model = hermes_model
+            changed.append(f"Hermes model {hermes_model or 'default'}")
+            self._free_worker_memory(hermes_model)
+        if local_hermes_model is not None and local_hermes_model != self.settings.worker_local.hermes_model:
+            self.settings.worker_local.hermes_model = local_hermes_model
+            changed.append(f"3591 Hermes model {local_hermes_model or 'default (the chat model)'}")
+        if hermes_effort is not None and hermes_effort != self.settings.worker.hermes_effort:
+            self.settings.worker.hermes_effort = hermes_effort
+            changed.append(f"Hermes effort {hermes_effort or 'default'}")
+        if changed:
+            self.store.save(self.settings)
+        msg = ("Switched to " + ", ".join(changed) + ".") if changed else "Nothing changed."
+        if local_hermes_model and local_hermes_model != self.settings.assistant.model:
+            msg += (" Note: the 3591's GPU fits one model, so a different model for its Hermes makes chat and "
+                    "Hermes swap models (slower).")
+        if hermes_model and self._hermes_unready(hermes_model):
+            msg += (f" Warning: {hermes_model} isn't set up for Hermes: its memory is too small for Hermes's "
+                    "instructions, so tasks will likely stop after one step. Pick a model marked for Hermes.")
+        return msg
+
+    def _free_worker_memory(self, keep: str) -> None:
+        """The worker laptop fits one big model: unload the others (even if the keep-loaded switch
+        pinned them), so the newly picked one can load. Skipped while a task is running on Hermes."""
+        remote = self._remote_models()
+        if remote is None or (self.coordinator and [t for t in self.coordinator.active() if t.state != "proposed"]):
+            return
+        same = lambda a, b: a.removesuffix(":latest") == b.removesuffix(":latest")
+
+        def work():
+            try:
+                for m in remote.info().models:
+                    if m.loaded and not (keep and same(m.name, keep)):
+                        remote.unload(m.name)
+            except Exception as e:  # noqa: BLE001 - best effort
+                log.warning("Couldn't free the worker's memory: %s", e)
+        threading.Thread(target=work, name="free-worker-memory", daemon=True).start()
+
     def _make_worker(self, worker_factory):
         w = self.settings.worker
         if worker_factory is not None:
@@ -558,6 +714,22 @@ class MainWindow(QMainWindow):
                                  "are off. See docs/HERMES.md.")
             return None
         return HermesWorker(w.url, key_path.read_text(encoding="utf-8").strip())
+
+    def _make_local_worker(self, worker_factory):
+        """Hermes on this laptop (the 3591, on the shared 4B): a second worker, if it's set up."""
+        w = self.settings.worker_local
+        if worker_factory is not None or not w.enabled or not w.url:
+            return None
+        key_path = data_dir() / w.key_file
+        if not key_path.exists():
+            log.warning("Hermes on this laptop has no key file (%s); it stays off", key_path.name)
+            return None
+        return HermesWorker(w.url, key_path.read_text(encoding="utf-8").strip())
+
+    def _worker_defaults(self, computer: str = "3520") -> dict:
+        w = self.settings.worker_local if computer == "3591" else self.settings.worker
+        return {"model": w.hermes_model, "effort": w.hermes_effort, "work_dir": w.work_dir,
+                "auto_approve": w.auto_approve}
 
     def _resume_tasks(self) -> None:
         """Re-attach to tasks still running on Hermes (in the background: the worker may be slow
@@ -577,13 +749,21 @@ class MainWindow(QMainWindow):
             self.memory.mark_stale_tasks()
 
     def _recent_context(self) -> str:
-        turns = [t for t in list(getattr(self.agent, "history", []))[-8:] if t.role in ("user", "assistant")]
+        turns = [t for t in list(getattr(self.agent, "history", []))[-8:] if t.role in ("user", "assistant")
+                 and not (t.role == "user" and t.content.lstrip().startswith("["))]   # app notices, not the user
         return "\n".join(f"{'User' if t.role == 'user' else 'Assistant'}: {t.content[:400]}" for t in turns)
 
     def _check_worker(self) -> None:
         def work():
-            ok, msg = self.coordinator.worker.health()
-            self.abridge.worker_health.emit(ok, msg)
+            results = []
+            for name, worker in self.coordinator.workers.items():
+                try:
+                    ok, msg = worker.health()
+                except Exception as exc:
+                    ok, msg = False, str(exc)
+                results.append((name, ok, msg))
+            self.abridge.worker_health.emit(any(x[1] for x in results),
+                                           "\n".join(f"{name}: {msg}" for name, _, msg in results))
         threading.Thread(target=work, name="worker-health", daemon=True).start()
 
     @Slot(bool, str)
@@ -614,10 +794,13 @@ class MainWindow(QMainWindow):
     @Slot(object, str, str)
     def _queue_announcement(self, _task, text: str, importance: str) -> None:
         now = time.time()
+        if now - self._recent_announcements.get(text, 0.0) < 60.0:
+            return
         if importance != "high":
             if not self.settings.worker.announce_milestones or now - self._last_milestone < self.settings.worker.milestone_gap_s:
                 return
             self._last_milestone = now
+        self._recent_announcements[text] = now
         self._announce_queue.append((now, text, importance))
         if importance == "high":
             self.transcript.add_system(f"📣 {text[:200]}")
@@ -635,6 +818,23 @@ class MainWindow(QMainWindow):
             self._announce_queue.pop(0)
 
     @Slot()
+    def open_face_input(self) -> None:
+        from .face_dialog import FaceInputDialog
+        if getattr(self, "_face_dialog", None) is None:
+            self._face_dialog = FaceInputDialog(self)
+            self._face_dialog.action.connect(self._on_face_action)
+        self._face_dialog.show()
+        self._face_dialog.raise_()
+        self._face_dialog.activateWindow()
+
+    @Slot(str)
+    def _on_face_action(self, action: str) -> None:
+        if action == "wake" and not self.pipeline.running:
+            self.toggle_listening()
+        elif action == "stop":
+            self.turns.stop_all()
+
+    @Slot()
     def open_tasks(self) -> None:
         if self.coordinator is None:
             return
@@ -645,6 +845,58 @@ class MainWindow(QMainWindow):
     # -- phone app ------------------------------------------------------------
     def _make_source(self, settings):
         return self.phone.make_source(settings) if self.phone else _default_source_factory(settings)
+
+    def _start_logs_and_direct(self) -> None:
+        from .. import logs
+        from ..direct import DirectChat
+        from ..models.manager import OllamaModels
+        self.logs = logs._hub or logs.LogHub().install()
+        self.logs.subscribe(lambda ch, entries: self.log_event.emit(ch, entries))
+        if self.coordinator is not None:      # real error output and steer delivery, from Hermes's own log
+            self.logs.subscribe(lambda ch, entries: [self.coordinator.on_hermes_log(e["text"]) for e in entries]
+                                if ch == "hermes" else None)
+        if not os.environ.get("VA_LOG_POLL_OFF"):
+            self.logs.start_polling(
+                self._remote_models, OllamaModels(self.settings.assistant.ollama_url, "this laptop"),
+                local_hermes_log=(Path.home() / ".hermes" / "logs" / "agent.log")
+                if self.coordinator is not None and "3591" in self.coordinator.workers else None)
+        self.direct_voice = False          # heard speech goes to Hermes Direct instead of the assistant
+        self.direct_read_aloud = True
+        self.direct = DirectChat(lambda: self.coordinator.worker if self.coordinator else None, self._remote_models,
+                                 lambda: {"model": self.settings.worker.hermes_model,
+                                        "advisor": self.settings.worker.advisor_enabled,
+                                          "effort": self.settings.worker.hermes_effort},
+                                 self._on_direct_event,
+                                 local_worker_fn=lambda: self.coordinator.workers.get("3591") if self.coordinator else None,
+                                 local_defaults=lambda: dict(self._worker_defaults("3591"),
+                                                             advisor=self.settings.worker_local.advisor_enabled))
+        if self.coordinator:
+            self.coordinator.crew_remote = self._remote_models
+            self.logs.crew_activity = self.coordinator.sync_crew
+            self.direct.tracker = self.coordinator
+            self.coordinator.direct = self.direct
+        self.turns.divert = lambda text: self.direct_voice and self.direct.send(text) is None
+
+    def _on_direct_event(self, ev: dict) -> None:
+        if ev.get("kind") == "done" and ev.get("text") and self.direct_read_aloud:
+            self.turns.say(ev["text"])
+        if self.phone is not None:
+            self.phone.emit(ev)
+        self.direct_event.emit(ev)
+
+    @Slot()
+    def open_direct(self) -> None:
+        if getattr(self, "_direct_dlg", None) is None:
+            from .direct_dialog import DirectDialog
+            self._direct_dlg = DirectDialog(self)
+        self._direct_dlg.show(); self._direct_dlg.raise_(); self._direct_dlg.activateWindow()
+
+    @Slot()
+    def open_logs(self) -> None:
+        if getattr(self, "_logs_dlg", None) is None:
+            from .logs_dialog import LogsDialog
+            self._logs_dlg = LogsDialog(self)
+        self._logs_dlg.show(); self._logs_dlg.raise_(); self._logs_dlg.activateWindow()
 
     def _start_phone(self, phone_factory) -> None:
         if not self.settings.phone.enabled or (phone_factory is None and os.environ.get("VA_PHONE_OFF")):
@@ -666,6 +918,7 @@ class MainWindow(QMainWindow):
             self.phone_btn.setEnabled(False)
             return
         self.phone.attach_speaker(self.speaker)
+        self.phone.tasks_changed()
         self.phone.notice.connect(self.transcript.add_system)
         self.phone.clients_changed.connect(self._refresh_phone_label)
         add_system = self.transcript.add_system
@@ -734,6 +987,14 @@ class MainWindow(QMainWindow):
         if self.summarizer:
             self.summarizer.poke()
         self._refresh_memory_label()
+        used = int(getattr(m, "prompt_tokens", 0) or 0) + int(getattr(m, "output_tokens", 0) or 0)
+        limit = max(1, int(getattr(self.settings.assistant, "num_ctx", 8192) or 8192))
+        if used > 0:
+            self.usage_pie.set_usage(used, limit, "Context")
+            if used / limit >= 0.80:
+                log.warning("Context usage high: %d / %d (%d%%)", used, limit, round(used * 100 / limit))
+                if self.summarizer:
+                    self.summarizer.activity()
         bits = []
         if m.interrupted:
             bits.append("interrupted")
@@ -762,17 +1023,25 @@ class MainWindow(QMainWindow):
         self.engine_label.setText(msg.removeprefix("Speech model ready: "))
 
     def closeEvent(self, ev) -> None:
+        face_dialog = getattr(self, "_face_dialog", None)
+        if face_dialog is not None:
+            face_dialog.close()
         if self.pipeline.running:
             self.pipeline.stop(timeout=3)
         if self.phone is not None:
             self.phone.close()
+        if getattr(self, "direct", None) is not None:
+            self.direct.stop()
+        if getattr(self, "logs", None) is not None:
+            self.logs.stop()
         self.agent.close()
         if self.speaker is not None:
             self.speaker.close()
         if self.summarizer is not None:
             self.summarizer.close()
         if self.coordinator is not None:
-            self.coordinator.worker.close()
+            for worker in set(self.coordinator.workers.values()):
+                worker.close()
         if self.memory is not None:
             self.memory.close()
         super().closeEvent(ev)

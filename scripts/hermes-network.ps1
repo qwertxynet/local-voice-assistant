@@ -42,6 +42,6 @@ New-NetFirewallRule -Group '$rule' -DisplayName '$rule block others' -Direction 
 $tmp = "$env:TEMP\hermes-fw.ps1"
 Set-Content -Path $tmp -Value $cmd -Encoding utf8
 Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$tmp`""
-netsh advfirewall firewall show rule name=all | Select-String "Hermes API 8642" | ForEach-Object { $_.Line }
+Get-NetFirewallRule -Group $rule | Format-Table DisplayName, Action, Enabled -AutoSize
 Write-Host "Hermes will listen on ${me}:8642 for $Peer only. Restart the gateway (scripts\hermes-gateway.ps1)."
 Write-Host "On the 3591 set Settings > Background worker > Address to http://${me}:8642"

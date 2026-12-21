@@ -82,7 +82,7 @@ def test_full_task_lifecycle_with_real_events_and_approval(tmp_path):
         assert "Acceptance tests" in run.input
         task, msg = c.answer_approval(None, True)
         assert run.approvals == [{"request_id": "prompt_1", "execution_generation": 1, "choice": "once"}]
-        assert wait(lambda: t.state == "completed")
+        assert wait(lambda: t.state == "completed"), f"state={t.state}, events={[e.text for e in t.events]}"
         assert t.final_text == "Built the homepage and contact form. All 4 tests pass."
         assert any(e.kind == "narration" and "homepage first" in e.text for e in t.events)
     imps = [i for i, _ in announced]
@@ -108,7 +108,7 @@ def test_major_task_waits_for_plan_approval_and_desk_requires_a_real_yes():
         c = TaskCoordinator(HermesWorker(fh.url, KEY), brief)
         desk = ToolDesk(c)
         out = desk("delegate_task", {"request": "a website for my band", "major": True}, "make me a band website")
-        assert "NOT started" in out and not fh.runs
+        assert "Should Hermes go ahead?" in out and "plan for the big Hermes on the 3520" in out and not fh.runs
         out = desk("approve_plan", {"task": "band"}, "hmm what would it cost")    # the model jumped the gun
         assert "weren't a clear yes" in out and not fh.runs
         out = desk("approve_plan", {"task": "band"}, "yeah go ahead")
@@ -130,12 +130,13 @@ def test_change_and_proposed_cancel():
         t = c.delegate("bakery site in green", major=False)
         assert wait(lambda: t.state == "running")
         _, msg = c.change("bakery", "make it blue")
-        assert fh.runs[t.run_id].steers == ["Change of instructions from the user: make it blue"]
+        assert len(fh.runs[t.run_id].steers) == 1
+        assert fh.runs[t.run_id].steers[0].startswith("INSTRUCTION i1: make it blue\n(Before anything else, reply with one line: ACK i1:")
         p = c.delegate("research mics", major=True)
         _, msg = c.stop("mics")
         assert p.state == "cancelled" and "had not started" in msg
         gate["go"] = True
-        assert wait(lambda: t.state == "completed")
+        assert wait(lambda: t.state == "completed"), f"state={t.state}, events={[e.text for e in t.events]}"
 
 
 def test_dropped_event_stream_reconnects_without_losing_events():
@@ -152,7 +153,7 @@ def test_dropped_event_stream_reconnects_without_losing_events():
 def test_no_worker_fails_clearly():
     c = TaskCoordinator(None, brief)
     t = c.delegate("anything", major=False)
-    assert t.state == "failed" and "No worker" in t.events[-1].text
+    assert t.state == "failed" and "No Hermes is connected on the 3520" in t.events[-1].text
 
 
 def test_says_yes():
@@ -183,8 +184,9 @@ def test_agent_calls_tool_then_speaks_result(tmp_path):
         agent.submit("write me a script that renames my photos by date", speech_end=time.perf_counter())
         assert wait(lambda: done)
         agent.close()
-    assert tools == ["delegate_task"] and "Started" in seen[0]
-    assert done[0] == "Hermes is on it; this'll take a bit."
+    # the start confirmation is said word for word (no second model call that could garble it)
+    assert tools == ["delegate_task"] and seen == []
+    assert done[0].startswith("Started ") and done[0].endswith("on the 3520 with the big Hermes. You can follow it in Tasks.")
     roles = [t.role for t in agent.history]
     assert roles == ["user", "assistant", "tool", "assistant"] and agent.history[1].tool_calls
 
@@ -346,7 +348,7 @@ def test_task_leaves_waiting_state_when_hermes_moves_on():
     with FakeHermes(key=KEY, script=timed_out) as fh:
         c = TaskCoordinator(HermesWorker(fh.url, KEY), brief)
         t = c.delegate("cleanup", major=False)
-        assert wait(lambda: t.state == "completed")
+        assert wait(lambda: t.state == "completed"), f"state={t.state}, events={[e.text for e in t.events]}"
         assert t.pending_approval is None
         assert any(e.text.startswith("terminal: ls") and e.kind == "operation" for e in t.events)
 
@@ -375,7 +377,7 @@ def test_deny_steers_hermes_and_flags_a_second_attempt():
         assert "asking again after you refused: recursive delete" in t.pending_approval["summary"]
         assert any("asking again" in x for x in said)
         c.answer_approval(None, False)
-        assert wait(lambda: t.state == "completed")
+        assert wait(lambda: t.state == "completed"), f"state={t.state}, events={[e.text for e in t.events]}"
 
 
 # -- Phase 7: step notes and mailbox -------------------------------------------------------------
@@ -422,7 +424,7 @@ def test_step_notes_arrive_in_order_and_reach_the_chat_context(tmp_path):
         assert b.index("Writing the homepage") < b.index("Running the tests")
         assert "NOTE" not in "".join(t._text)                  # notes don't leak into the final report
         gate["go"] = True
-        assert wait(lambda: t.state == "completed")
+        assert wait(lambda: t.state == "completed"), f"state={t.state}, events={[e.text for e in t.events]}"
         assert len(t.notes) == 3 and t.final_text == "Done. 3 tests pass."
 
 
@@ -584,3 +586,283 @@ def test_idle_hermes_is_stated_and_false_busy_claims_are_corrected():
     assert len(said) == n + 1 and "didn't actually ask" in said[-1][0]
     desk.kept_promise("Sure, here's a joke about cats.", "tell me a joke")
     assert len(said) == n + 1                        # ordinary replies aren't touched
+
+
+def test_desk_never_stops_a_task_unless_the_user_asks():
+    with FakeHermes(key=KEY) as fh:
+        c = TaskCoordinator(HermesWorker(fh.url, KEY), brief)
+        desk = ToolDesk(c)
+        desk("delegate_task", {"request": "write hello.py"}, "have hermes write hello.py")
+        assert wait(lambda: len(fh.runs) == 1)
+        for words in ("Are you able to take back those asks?", "is he working on it?", "okay, run the test"):
+            out = desk("stop_task", {"task": "hello"}, words)
+            assert "Not stopped" in out
+        assert not any(t.state in ("stopping", "cancelled") for t in c.tasks.values())
+        out = desk("stop_task", {"task": "hello"}, "cancel that task")
+        assert "Not stopped" not in out
+
+
+def test_a_retry_brief_carries_the_earlier_task_and_only_the_users_words():
+    seen = []
+
+    def writer(request, context=""):
+        seen.append(context)
+        return brief(request, context)
+
+    with FakeHermes(key=KEY) as fh:
+        c = TaskCoordinator(HermesWorker(fh.url, KEY), writer)
+        c.delegate("open the calculator on my desktop", False, "User: show me you can use my desktop")
+        assert wait(lambda: len(fh.runs) == 1)
+        task = c.delegate("run the test again", False,
+                          "Assistant: He wasn't able to launch the app.\nUser: Okay, run the test.")
+        assert "open the calculator" in seen[-1]            # the brief writer sees what the test was
+        assert "open the calculator" in task.brief.context   # and so does Hermes
+        assert "Okay, run the test." in task.brief.context
+        assert "wasn't able" not in task.brief.context       # the assistant's chatter isn't passed on
+
+
+def test_every_task_tells_hermes_to_search_instead_of_guessing():
+    from voice_assistant.tasks import coordinator as co
+    text = " ".join(v for v in vars(co).values() if isinstance(v, str))
+    assert "web_search" in text and "instead of guessing" in text
+
+
+
+class FakeWorker:
+    """Records what the coordinator asks of one laptop's Hermes."""
+    def __init__(self):
+        self.started, self.stopped = [], []
+
+    def start(self, prompt, instructions, on_event, model="", effort=""):
+        self.started.append(prompt)
+        return f"run_{len(self.started)}"
+
+    def stop(self, run_id):
+        self.stopped.append(run_id)
+
+    def steer(self, run_id, text):
+        pass
+
+    def approve(self, run_id, choice, request_id=None):
+        pass
+
+    def status(self, run_id):
+        return {"status": "running"}
+
+    def follow(self, run_id, on_event):
+        pass
+
+
+def test_laptop_from_words():
+    from voice_assistant.tasks.desk import laptop_from_words
+    assert laptop_from_words("run it on the 3591") == "3591"
+    assert laptop_from_words("use the other laptop") == "3520"
+    assert laptop_from_words("big Hermes please", short_answer=True) == "3520"
+    assert laptop_from_words("this laptop", short_answer=True) == "3591"
+    assert laptop_from_words("have the big Hermes research solar panels") == "3520"
+    assert laptop_from_words("write a note saying hello from the 3591") is None
+    assert laptop_from_words("the 3591", short_answer=True) == "3591"
+    assert laptop_from_words("write me a script") is None
+    assert laptop_from_words("the first one", short_answer=True) == "3520"
+    assert laptop_from_words("second", short_answer=True) == "3591"
+    assert laptop_from_words("the first thing is a script") is None
+    assert laptop_from_words("3520 or 3591?") is None
+
+
+def test_asks_which_laptop_then_starts_on_the_answer():
+    from voice_assistant.tasks.desk import ToolDesk, ASK_LAPTOP
+    big, small = FakeWorker(), FakeWorker()
+    c = TaskCoordinator(big, brief, workers={"3591": small})
+    d = ToolDesk(c, context_fn=lambda: "")
+    r = d._delegate_task({"request": "write a backup script for my notes", "major": False},
+                         "Have Hermes write a backup script for my notes")
+    assert r == ASK_LAPTOP and not c.tasks and d.pending_hand is not None
+    # the model forgot to call the tool again: the app starts it from the answer
+    r2 = d.kept_promise("Okay, starting it on the 3591.", "the 3591")
+    assert "Started" in r2 and "3591" in r2 and d.pending_hand is None
+    (t,) = c.tasks.values()
+    assert t.computer == "3591" and small.started and not big.started
+    assert "backup script" in t.request
+
+
+def test_named_laptop_starts_without_asking_and_one_worker_never_asks():
+    from voice_assistant.tasks.desk import ToolDesk
+    big, small = FakeWorker(), FakeWorker()
+    c = TaskCoordinator(big, brief, workers={"3591": small})
+    d = ToolDesk(c, context_fn=lambda: "")
+    d._delegate_task({"request": "research solar panels", "major": False}, "Have the big Hermes research solar panels")
+    (t,) = c.tasks.values()
+    assert t.computer == "3520" and big.started and not small.started
+    only = TaskCoordinator(FakeWorker(), brief)
+    d2 = ToolDesk(only, context_fn=lambda: "")
+    assert "Started" in d2._delegate_task({"request": "research solar panels", "major": False}, "research solar panels")
+
+
+def test_each_task_talks_to_its_own_laptop():
+    big, small = FakeWorker(), FakeWorker()
+    c = TaskCoordinator(big, brief, workers={"3591": small})
+    t = c.delegate("make a file", major=False, computer="3591")
+    c.stop(t.id)
+    assert small.stopped and not big.stopped
+    big_task = c.delegate("research x", major=True, computer="3520")
+    assert big_task.state == "proposed" and big_task.computer == "3520"
+
+
+def test_say_exactly_ends_the_reply_with_those_words():
+    from voice_assistant.tasks.desk import ToolDesk, ASK_LAPTOP
+
+    def replies(body):
+        if body["messages"][-1]["role"] == "tool":
+            return "THIS SHOULD NEVER BE SAID"
+        return {"tool_calls": [{"function": {"name": "delegate_task",
+                                             "arguments": {"request": "write a backup script", "major": False}}}]}
+    c = TaskCoordinator(FakeWorker(), brief, workers={"3591": FakeWorker()})
+    d = ToolDesk(c, context_fn=lambda: "")
+    with FakeOllama(replies, token_delay=0.0, models=("m:4b",)) as fo:
+        done = {}
+        cb = AgentCallbacks(on_reply_done=lambda rid, text, m: done.setdefault("text", text))
+        a = ConversationAgent(AssistantSettings(ollama_url=fo.url, model="m:4b"), cb, tools=TOOLS,
+                              tool_handler=d, tool_rules=TOOL_RULES)
+        a.submit("Have Hermes write a backup script")
+        assert wait(lambda: "text" in done, 10)
+    assert done["text"].endswith(ASK_LAPTOP[len("SAY EXACTLY: "):])
+    assert "NEVER" not in done["text"] and not c.tasks
+
+
+def test_safety_net_speaks_the_laptop_question_when_the_model_never_calls_the_tool():
+    from voice_assistant.tasks.desk import ToolDesk, ASK_LAPTOP
+    c = TaskCoordinator(FakeWorker(), brief, workers={"3591": FakeWorker()})
+    d = ToolDesk(c, context_fn=lambda: "")
+    with FakeOllama(lambda body: "Sure, I'll get on that script.", token_delay=0.0, models=("m:4b",)) as fo:
+        done = []
+        a = ConversationAgent(AssistantSettings(ollama_url=fo.url, model="m:4b"),
+                              AgentCallbacks(on_reply_done=lambda rid, text, m: done.append(text)),
+                              tools=TOOLS, tool_handler=d, tool_rules=TOOL_RULES, promise_hook=d.kept_promise)
+        a.submit("Have Hermes write a backup script for my notes")
+        assert wait(lambda: done, 10)
+        a.close()
+    assert done[0].endswith(ASK_LAPTOP[len("SAY EXACTLY: "):]) and d.pending_hand is not None and not c.tasks
+
+
+def test_plans_use_plain_quotes():
+    from voice_assistant.tasks.coordinator import scrub_brief
+    b = scrub_brief(Brief(title="Say \u2018hi\u2019", objective="Write the text \u2019hello from the small worker\u2019 to a file",
+                          acceptance_tests=["contains \u201chello\u201d"]))
+    assert b.objective == "Write the text 'hello from the small worker' to a file"
+    assert b.acceptance_tests == ['contains "hello"'] and b.title == "Say 'hi'"
+
+
+def test_users_real_wording_from_the_mute_chat():
+    """2026-12-18 05:47: five tries, nothing started. These must all count as asking for Hermes work."""
+    from voice_assistant.tasks.desk import wants_hermes_work, laptop_from_words
+    from voice_assistant.llm.conversation import _PROMISE
+    for said in ("Start a task to mute the volume.", "Hey, start the test now.",
+                 "Start a test using the small Hermes to mute the volume on the 3591 laptop."):
+        assert wants_hermes_work(said), said
+    assert laptop_from_words("Start a test using the small Hermes to mute the volume on the 3591 laptop.") == "3591"
+    assert _PROMISE.search("Let me know if you want any tweaks, and I'll get the task going now.")
+    assert not wants_hermes_work("what can Hermes do?")
+
+
+def test_short_yes_after_a_promise_starts_the_job():
+    from voice_assistant.tasks.desk import ToolDesk, ASK_LAPTOP
+    history = ["User: Start a task to mute the volume.",
+               "Assistant: Hey, I'll start a task to mute the volume on the 3591 laptop. Let me know if you want any "
+               "tweaks, and I'll get the task going now.",
+               "User: the task now, yes."]
+    c = TaskCoordinator(FakeWorker(), brief, workers={"3591": FakeWorker()})
+    d = ToolDesk(c, context_fn=lambda: "\n".join(history))
+    r = d.kept_promise("Hey, I'll start the task now.", "the task now, yes.")
+    assert r == ASK_LAPTOP and d.pending_hand is not None and "mute the volume" in d.pending_hand["args"]["request"]
+
+
+def test_plain_start_beats_a_question_back_and_a_bare_laptop_answer_starts_the_job():
+    from voice_assistant.tasks.desk import ToolDesk, ASK_LAPTOP
+    history = []
+    c = TaskCoordinator(FakeWorker(), brief, workers={"3591": FakeWorker()})
+    d = ToolDesk(c, context_fn=lambda: "\n".join(history))
+    history.append("User: Start a task to mute the volume.")
+    r = d.kept_promise("I'll create a script to mute it. Does that sound good to you?", "Start a task to mute the volume.")
+    assert r == ASK_LAPTOP
+    # the laptop question never reached the user (say the app restarted): "The 3591." still starts it
+    d.pending_hand = None
+    history += ["Assistant: I'll start a task to mute the volume.", "User: The 3591."]
+    r2 = d.kept_promise("I'll start a task to mute the volume on the 3591.", "The 3591.")
+    assert r2 and "Started" in r2 and "3591" in r2
+    (t,) = c.tasks.values()
+    assert t.computer == "3591" and "mute the volume" in t.request
+
+
+def test_worker_choosing_words_never_reach_hermes():
+    from voice_assistant.tasks.coordinator import strip_routing, WORKER_RULES
+    assert strip_routing("Start a test using the small Hermes to mute the volume on the 3591 laptop.") == \
+        "mute the volume on the 3591 laptop"
+    assert strip_routing("Okay start the task to mute the volume.") == "mute the volume"
+    assert strip_routing("Tell Hermes to run a web search on Baghdad.") == "run a web search on Baghdad"
+    # text meant for a file keeps its words
+    assert "says yes please now" in strip_routing("Create a file that says yes please now.")
+    assert strip_routing("Write a test suite for the parser.") == "Write a test suite for the parser"
+    assert "never run hermes commands" in WORKER_RULES
+    c = TaskCoordinator(FakeWorker(), brief, workers={"3591": FakeWorker()})
+    t = c.delegate("Start a test using the small Hermes to mute the volume.", major=False,
+                   context="User: Start a test using the small Hermes to mute the volume.", computer="3591")
+    assert "hermes" not in t.request.lower() and "test" not in t.request.lower()
+    assert "small hermes" not in t.brief.context.lower()
+
+
+def test_restore_completed_history_identifies_both_workers(tmp_path):
+    store = MemoryStore(tmp_path / 'tasks.db')
+    store.start_session()
+    for task_id, computer in [('small', '3591'), ('big', '3520')]:
+        store.upsert_task(task_id, 'Test ' + task_id, 'completed', detail='verified', computer=computer)
+        store.add_task_event(task_id, 'completed', 'Finished on ' + computer)
+    c = TaskCoordinator(None, brief, store=store)
+    c.restore_history()
+    assert c.tasks['small'].computer == '3591'
+    assert c.tasks['big'].computer == '3520'
+    assert c.tasks['small'].events[-1].text == 'Finished on 3591'
+    store.close()
+
+
+def test_big_worker_receives_shell_safe_path_guidance():
+    class InspectWorker(FakeWorker):
+        def start(self, prompt, instructions, on_event, model='', effort=''):
+            self.instructions = instructions
+            return super().start(prompt, instructions, on_event, model, effort)
+    big, small = InspectWorker(), InspectWorker()
+    c = TaskCoordinator(big, brief, workers={'3591': small})
+    c.delegate('make a note', False, computer='3520')
+    c.delegate('make another note', False, computer='3591')
+    assert 'unquoted Windows backslashes' in big.instructions
+    assert 'Never delete' in big.instructions
+    assert 'unquoted Windows backslashes' not in small.instructions
+
+
+def test_auto_approve_skips_waiting_and_approves_automatically():
+    announced = []
+    approvals = []
+
+    class ApprovingWorker(FakeWorker):
+        def start(self, prompt, instructions, on_event, model="", effort=""):
+            self.on_event = on_event
+            return super().start(prompt, instructions, on_event, model, effort)
+
+        def approve(self, run_id, choice="once", request_id=None):
+            approvals.append((run_id, choice, request_id))
+
+    w = ApprovingWorker()
+    c = TaskCoordinator(
+        w, brief,
+        announce=lambda t, text, imp: announced.append((imp, text)),
+        defaults=lambda comp="3520": {"auto_approve": True},
+    )
+    t = c.delegate("Build my bakery homepage with a contact form", major=False)
+    assert wait(lambda: t.run_id)
+    w.on_event({"event": "approval.request", "command": "rm -rf build",
+                "description": "delete the build folder", "request_id": "prompt_1"})
+    assert wait(lambda: len(approvals) == 1)
+    assert approvals == [(t.run_id, "once", "prompt_1")]
+    assert t.state != "waiting_approval"
+    assert t.pending_approval is None
+    assert any(e.kind == "approval" and "Auto-approved:" in e.text for e in t.events)
+    assert not any("wants permission" in text for _, text in announced)

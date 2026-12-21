@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QPushButton, QSplitter,
     QTextBrowser, QVBoxLayout, QWidget,
@@ -56,6 +56,9 @@ class TasksDialog(QDialog):
         self.note = QLabel(objectName="Dim")
         root.addWidget(self.note)
         self.refresh()
+        self._live_timer = QTimer(self)
+        self._live_timer.timeout.connect(self.refresh)
+        self._live_timer.start(1000)
 
     def _task(self):
         it = self.list.currentItem()
@@ -65,8 +68,8 @@ class TasksDialog(QDialog):
         cur = self._task()
         self.list.blockSignals(True)
         self.list.clear()
-        for t in sorted(self.c.tasks.values(), key=lambda t: t.created, reverse=True):
-            it = QListWidgetItem(f"{t.title}\n{STATE_TEXT[t.state]} · {datetime.fromtimestamp(t.created):%H:%M}")
+        for t in self.c.visible():
+            it = QListWidgetItem(f"{t.title}\n{STATE_TEXT[t.state]} · {t.label} · {datetime.fromtimestamp(t.created):%H:%M}")
             it.setData(Qt.UserRole, t.id)
             self.list.addItem(it)
             if cur is not None and t.id == cur.id:
@@ -85,15 +88,18 @@ class TasksDialog(QDialog):
             self.detail.setHtml("<i>No background tasks yet. Ask the assistant to build or research something.</i>")
             return
         b = t.brief
-        html = [f"<h3>{escape(t.title)}</h3><p><b>{STATE_TEXT[t.state]}</b>"
+        where = escape(t.label)
+        html = [f"<h3>{escape(t.title)}</h3><p><b>{STATE_TEXT[t.state]}</b> · {where}"
                 + (f" · {t.tool_calls} tool calls" if t.tool_calls else "")
                 + (f" · <span style='color:{theme.DANGER}'>{t.tool_errors} failed</span>" if t.tool_errors else "")
                 + "</p>"]
         if t.current:
             html.append(f"<p>Doing now: <code>{escape(t.current)}</code></p>")
+        if b.plan_summary:
+            html.append(f"<p><b>Approach:</b> {escape(b.plan_summary)}</p>")
         html.append(f"<p><b>Objective:</b> {escape(b.objective)}</p>")
-        for name, items in (("Constraints", b.constraints), ("Deliverables", b.deliverables),
-                            ("Acceptance tests", b.acceptance_tests)):
+        for name, items in (("Deliverables", b.deliverables), ("Constraints", b.constraints),
+                            ("How it gets checked", b.acceptance_tests)):
             if items:
                 html.append(f"<p><b>{name}:</b></p><ul>" + "".join(f"<li>{escape(i)}</li>" for i in items) + "</ul>")
         if t.final_text:
@@ -109,9 +115,9 @@ class TasksDialog(QDialog):
             self.approve_btn.setEnabled(True)
             self.deny_btn.setEnabled(True)
         self.start_btn.setEnabled(t.state == "proposed")
-        self.change_btn.setEnabled(t.state in ACTIVE and t.state != "stopping")
-        self.ask_btn.setEnabled(t.state in ("queued", "running", "waiting_approval"))
-        self.stop_btn.setEnabled(t.state in ("proposed", "queued", "running", "waiting_approval"))
+        self.change_btn.setEnabled(t.source == "Hermes" and t.state in ACTIVE and t.state != "stopping")
+        self.ask_btn.setEnabled(t.source == "Hermes" and t.state in ("queued", "running", "waiting_approval"))
+        self.stop_btn.setEnabled(t.source not in ("Quick tool", "IRC") and t.state in ("proposed", "queued", "running", "waiting_approval"))
 
     def _answer(self, approve: bool) -> None:
         t = self._task()

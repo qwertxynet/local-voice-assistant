@@ -47,10 +47,13 @@ class FakeOllama:
                 if not body.get("messages"):
                     self._json({"done": True})  # preload
                     return
+                reply = fake.reply(body) if callable(fake.reply) else fake.reply
+                if isinstance(reply, dict) and reply.get("http_error"):
+                    self._json({"error": reply.get("error", "error")}, reply["http_error"])
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-ndjson")
                 self.end_headers()
-                reply = fake.reply(body) if callable(fake.reply) else fake.reply
                 if isinstance(reply, dict):        # {"tool_calls": [...], "content": "..."}
                     msg = {"model": body["model"], "message": {"role": "assistant", "content": reply.get("content", ""),
                            "tool_calls": reply["tool_calls"]}, "done": False}

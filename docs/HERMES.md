@@ -85,3 +85,13 @@ Start Hermes with `powershell -ExecutionPolicy Bypass -File scripts\hermes-start
 restarts itself if the gateway exits, and doesn't depend on any window staying open. Stop it with
 `scripts\hermes-stop.ps1`. Log: `%LOCALAPPDATA%\hermes\logs\supervisor.log`. (`scripts/hermes-gateway.ps1` still
 runs it in the foreground for debugging.)
+
+## Keep the 35B loaded (tray switch on the 3520)
+`scripts\hermes-model-tray-start.ps1` starts a tray icon by the clock (it may be under the ^ arrow)
+and adds a Startup shortcut, so it appears at every sign-in. It always starts OFF.
+- Click it (or right-click > Keep 35B loaded) to turn it ON: it loads the model if needed and pins it
+  in Ollama (keep_alive -1), so Hermes tasks start warm. It checks every 20 s and pins again if needed.
+- Click again (or Unload now) for OFF: the model unloads at once and frees ~30 GB (e.g. before a
+  call). The next Hermes task loads it again and it unloads 5 minutes after its last request.
+- Blue key = ON, grey key = OFF. Hover for the model's state and free memory.
+- Tested 2026-12-17: pin held through a Hermes-style request; OFF took free memory from 1.6 to 25.6 GB.

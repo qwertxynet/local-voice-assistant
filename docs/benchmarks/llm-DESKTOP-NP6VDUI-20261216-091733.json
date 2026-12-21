@@ -1,0 +1,104 @@
+[
+  {
+    "config": "huihui_ai/qwen3.5-abliterated:2b:cpu",
+    "load_s": 5.0,
+    "ttft_median_ms": 1644,
+    "ttft_max_ms": 2052,
+    "tok_s_median": 14.3,
+    "mem_total_gb": 1.49,
+    "mem_vram_gb": 0.0,
+    "turns": [
+      {
+        "prompt": "Hey, how's it going?",
+        "reply": "It's going great\u2014I'm just here to listen if you're ready to vent. What's on your mind today?",
+        "ttft_ms": 2052,
+        "tok_s": 16.0,
+        "tokens": 25,
+        "total_s": 3.6
+      },
+      {
+        "prompt": "I've been putting off my taxes for three weeks. What should I do?",
+        "reply": "Three weeks is a good amount of time to let your thoughts settle. You could just call the accountant, but if you want to make it count, here's the plan:\n\n1. Find the right tax software or website.\n2. Go through your past years' income and deductions.\n3. Fill out the forms and file them by the deadline.\n\nDon't be a hero, though\u2014just get it out of the way.",
+        "ttft_ms": 818,
+        "tok_s": 14.8,
+        "tokens": 91,
+        "total_s": 7.0
+      },
+      {
+        "prompt": "Quick dinner idea? I have eggs, rice and spinach.",
+        "reply": "That sounds like a solid lunch to turn into a quick meal. Here's what I'd suggest:\n\nFirst, buy a small pot and boil the eggs.\nThen, heat up the rice and wilt the spinach down.\nFinally, toss it all together.\n\nIt's simple, but you'll feel like you're eating a gourmet dish. Let me know when you're ready to cook.",
+        "ttft_ms": 1644,
+        "tok_s": 14.3,
+        "tokens": 81,
+        "total_s": 7.3
+      },
+      {
+        "prompt": "What's the difference between RAM and VRAM, in plain words?",
+        "reply": "Think of RAM as the temporary kitchen table you use while cooking, while VRAM is the massive, permanent pantry where you keep all your spices and ingredients. RAM is fast for small tasks, but VRAM is the heavy lifter when you need to handle big files or run complex games.",
+        "ttft_ms": 1680,
+        "tok_s": 13.1,
+        "tokens": 59,
+        "total_s": 6.2
+      },
+      {
+        "prompt": "I want to quit my job tomorrow and start a podcast with zero savings. Good plan?",
+        "reply": "It's a bold move, but \"zero savings\" is a bit risky. Here's a step-by-step approach:\n\n1. Buy a single episode to record.\n2. Set aside just enough for the first week's expenses.\n3. Promote the show on social media to find early listeners.\n\nDon't forget that a podcast is a great asset, even if you're starting from scratch. But don't get too comfortable\u2014stay hungry for feedback.",
+        "ttft_ms": 1456,
+        "tok_s": 13.9,
+        "tokens": 96,
+        "total_s": 8.3
+      }
+    ]
+  },
+  {
+    "config": "huihui_ai/qwen3.5-abliterated:4b:cpu",
+    "load_s": 5.4,
+    "ttft_median_ms": 2667,
+    "ttft_max_ms": 5235,
+    "tok_s_median": 7.3,
+    "mem_total_gb": 2.93,
+    "mem_vram_gb": 0.0,
+    "turns": [
+      {
+        "prompt": "Hey, how's it going?",
+        "reply": "I\u2019m doing fine, thanks for asking. How about you? Anything new on your agenda that needs my help?",
+        "ttft_ms": 5235,
+        "tok_s": 7.5,
+        "tokens": 24,
+        "total_s": 8.4
+      },
+      {
+        "prompt": "I've been putting off my taxes for three weeks. What should I do?",
+        "reply": "Let\u2019s start by gathering all your receipts and forms\u2014make a tidy list of what you\u2019ve got. I\u2019ll help you organize it so we can file with confidence.",
+        "ttft_ms": 2057,
+        "tok_s": 7.4,
+        "tokens": 35,
+        "total_s": 6.8
+      },
+      {
+        "prompt": "Quick dinner idea? I have eggs, rice and spinach.",
+        "reply": "How about a simple stir\u2011fry? Saut\u00e9 the eggs first, then add the rice and spinach, season it to taste, and serve it hot. It\u2019s quick, tasty, and uses everything you have.",
+        "ttft_ms": 2536,
+        "tok_s": 7.1,
+        "tokens": 45,
+        "total_s": 8.8
+      },
+      {
+        "prompt": "What's the difference between RAM and VRAM, in plain words?",
+        "reply": "RAM is the quick memory that your CPU uses to keep data readily available, while VRAM is the specialized memory dedicated to the GPU for graphics and rendering. Think of RAM as the workbench and VRAM as the toolbox, each serving its own purpose. Let me know if you need a deeper dive!",
+        "ttft_ms": 2667,
+        "tok_s": 7.2,
+        "tokens": 63,
+        "total_s": 11.5
+      },
+      {
+        "prompt": "I want to quit my job tomorrow and start a podcast with zero savings. Good plan?",
+        "reply": "Quitting a job tomorrow and launching a podcast with no savings? It\u2019s bold, but it\u2019s doable if you plan it right. First, let\u2019s nail up a solid business plan\u2014outline your show\u2019s concept, budget, and timeline. I\u2019ll help you draft it step by step.",
+        "ttft_ms": 3388,
+        "tok_s": 7.3,
+        "tokens": 61,
+        "total_s": 11.8
+      }
+    ]
+  }
+]

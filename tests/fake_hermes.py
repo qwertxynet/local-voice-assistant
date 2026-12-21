@@ -26,6 +26,7 @@ class FakeHermes:
             def __init__(self, body):
                 self.id = "run_" + uuid.uuid4().hex[:8]
                 self.input, self.instructions = body.get("input"), body.get("instructions")
+                self.body = body
                 self.events: list[dict] = []
                 self.done = False
                 self.stop_requested = False
@@ -42,7 +43,7 @@ class FakeHermes:
                         self.pending = {"prompt_id": ev.get("prompt_id") or "prompt_1", "kind": "approval"}
                     with self.cv:
                         self.events.append({**ev, "run_id": self.id, "timestamp": time.time(), "seq": len(self.events)})
-                        if ev["event"].startswith("run.") and ev["event"] != "run.queued":
+                        if ev["event"] in ("run.completed", "run.failed", "run.cancelled", "run.interrupted"):
                             self.done = True
                         self.cv.notify_all()
                 with self.cv:

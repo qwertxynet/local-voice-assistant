@@ -9,7 +9,8 @@ import json
 import logging
 import threading
 import time
-from dataclasses import dataclass, field
+from collections import deque
+from dataclasses import asdict, dataclass, field
 from typing import Callable, Protocol
 
 import numpy as np
@@ -112,6 +113,7 @@ class ListeningPipeline:
         self.stats = LatencyStats()
         self.metrics_path = metrics_path or (data_dir() / "metrics.jsonl")
         self._utt_id = 0
+        self._diagnostics = None
 
     # -- lifecycle -----------------------------------------------------------
     @property
@@ -138,7 +140,7 @@ class ListeningPipeline:
     # -- internals -----------------------------------------------------------
     def _ensure_engine(self) -> SttEngine:
         s = self.settings.stt
-        key = (s.model, s.device, s.compute_type, s.cpu_threads)
+        key = (s.model, s.device, s.compute_type, s.cpu_threads, s.caption_device)
         if self._engine is None or self._engine_key != key:
             self.cb.on_state("loading")
             self.cb.on_info(f"Loading speech model {s.model} on {s.device} (first run downloads it)...")
@@ -153,6 +155,8 @@ class ListeningPipeline:
 
     def _on_update(self, u: TranscriptUpdate) -> None:
         if u.final:
+            if self._diagnostics is not None:
+                self._diagnostics.transcript(u.utt_id, u.text, u.latency_ms)
             self.stats.finals.append(u.latency_ms)
             self._log_metric({"type": "stt_final", "latency_ms": round(u.latency_ms, 1),
                               "stt_ms": round(u.stt_ms, 1), "audio_s": round(u.audio_seconds, 2),
@@ -177,6 +181,10 @@ class ListeningPipeline:
                 return
             vad = StreamingVad()
             endpointer = Endpointer(self.settings.vad)
+            recent = deque(maxlen=max(1, int((self.settings.vad.max_utterance_s + 4) * 16000 / 512)))
+            if self.settings.audio.speech_diagnostics:
+                from .audio.diagnostics import SpeechDiagnostics
+                self._diagnostics = SpeechDiagnostics(data_dir() / "speech-diagnostics")
             self.transcriber = StreamingTranscriber(engine, self._on_update, self.cb.on_error)
             self.transcriber.start()
             self._source = self._source_factory(self.settings)
@@ -196,6 +204,8 @@ class ListeningPipeline:
                 if block is None:
                     continue
                 for frame, prob in vad.process(block):
+                    if self._diagnostics is not None:
+                        recent.append(frame.copy())
                     rms = float(np.sqrt(np.mean(frame * frame)))
                     for ev in endpointer.push(frame, prob):
                         if ev.kind == "speech_start":
@@ -204,6 +214,10 @@ class ListeningPipeline:
                             self.cb.on_state("hearing")
                             self.cb.on_speech_start(self._utt_id)
                         else:  # speech_end | forced_end
+                            if self._diagnostics is not None:
+                                n = len(ev.audio) + int((2 + self.settings.vad.end_silence_ms / 1000) * 16000)
+                                self._diagnostics.capture(self._utt_id, np.concatenate(list(recent))[-n:], ev.audio,
+                                                          getattr(engine, "name", "?"), asdict(self.settings.vad))
                             self.transcriber.submit_final(self._utt_id, ev.audio, time.perf_counter())
                             self.cb.on_speech_end(self._utt_id)
                             if not endpointer.in_speech:
@@ -217,6 +231,10 @@ class ListeningPipeline:
                     self.transcriber.submit_partial(self._utt_id, endpointer.utterance_audio)
             # Session stopped mid-sentence: still transcribe what was said.
             if endpointer.in_speech and endpointer.utterance_seconds > 0.3:
+                if self._diagnostics is not None:
+                    audio = endpointer.utterance_audio
+                    self._diagnostics.capture(self._utt_id, np.concatenate(list(recent))[-(len(audio) + 32000):],
+                                              audio, getattr(engine, "name", "?"), asdict(self.settings.vad))
                 self.transcriber.submit_final(self._utt_id, endpointer.utterance_audio, time.perf_counter())
                 self.cb.on_speech_end(self._utt_id)
         except Exception as e:
@@ -233,6 +251,9 @@ class ListeningPipeline:
                 time.sleep(0.05)
             if self.transcriber:
                 self.transcriber.stop()
+            if self._diagnostics is not None:
+                self._diagnostics.close()
+                self._diagnostics = None
             summary = self.stats.summary()
             if summary["final_count"]:
                 self._log_metric({"type": "session_summary", **summary})
@@ -244,7 +265,23 @@ def _default_engine_factory(settings: Settings) -> SttEngine:
 
     models = data_dir() / "models"
     models.mkdir(exist_ok=True)
-    return FasterWhisperEngine(settings.stt, download_root=str(models))
+    if settings.stt.device.lower() in ("npu", "openvino"):
+        try:
+            from .stt.engine import OpenVinoWhisperEngine
+            return OpenVinoWhisperEngine(settings.stt, models, "NPU")
+        except Exception as e:  # noqa: BLE001 - never leave the user without speech-to-text
+            log.warning("NPU speech-to-text unavailable (%s); using faster-whisper on the GPU/CPU", e)
+            from dataclasses import replace
+            return FasterWhisperEngine(replace(settings.stt, device="auto", compute_type="float16"),
+                                       download_root=str(models))
+    engine = FasterWhisperEngine(settings.stt, download_root=str(models))
+    if settings.stt.caption_device.lower() == "npu":
+        try:
+            from .stt.engine import OpenVinoWhisperEngine, SplitEngine
+            return SplitEngine(engine, OpenVinoWhisperEngine(settings.stt, models, "NPU"))
+        except Exception as e:  # noqa: BLE001 - captions then simply use the main engine
+            log.warning("Live captions on the NPU unavailable (%s); using the main speech engine", e)
+    return engine
 
 
 def _default_source_factory(settings: Settings) -> AudioSource:

@@ -251,3 +251,12 @@ def test_voice_off_just_sends(turns):
     turns.s.enabled = False
     assert turns.final(16, "hello there") == "sent"
     assert turns.agent.submitted == ["hello there"]
+
+
+def test_chunker_streams_a_long_opening_before_sentence_ends():
+    chunker = SentenceChunker()
+    assert chunker.push("Here is a useful explanation with several words ") == []
+    first = chunker.push("and another ")
+    assert first == ["Here is a useful explanation with several words"]
+    rest = chunker.push("more details.") + chunker.flush()
+    assert " ".join(first + rest) == "Here is a useful explanation with several words and another more details."

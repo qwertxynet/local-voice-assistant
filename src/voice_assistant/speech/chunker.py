@@ -19,10 +19,12 @@ def _words(s: str) -> int:
 
 
 class SentenceChunker:
-    def __init__(self, first_min_words: int = 4, clause_min_words: int = 14, max_words: int = 28):
+    def __init__(self, first_min_words: int = 4, clause_min_words: int = 14, max_words: int = 28,
+                 first_max_words: int = 8):
         self.first_min_words = first_min_words
         self.clause_min_words = clause_min_words
         self.max_words = max_words
+        self.first_max_words = first_max_words
         self.buf = ""
         self.emitted = 0
 
@@ -55,7 +57,11 @@ class SentenceChunker:
         for m in _CLAUSE.finditer(b):
             if _words(b[:m.end()]) >= min_clause:
                 return m.end()
-        if _words(b) > self.max_words:
+        limit = min(self.first_max_words, self.max_words) if self.emitted == 0 else self.max_words
+        if _words(b) > limit:
+            if self.emitted == 0:
+                # A following word confirms that this boundary is complete.
+                return list(re.finditer(r"\S+", b))[limit - 1].end()
             # cut before the last (possibly incomplete) word
             return b.rstrip().rfind(" ")
         return None

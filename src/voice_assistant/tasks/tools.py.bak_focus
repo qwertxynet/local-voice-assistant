@@ -1,0 +1,82 @@
+"""Tools the conversational model uses to manage background work (Hermes).
+
+The small model is the project manager: it decides when to delegate, writes a
+structured brief, and reports real progress by asking the coordinator, never
+from imagination. These rules are appended to the persona in every prompt
+(stable text, so the prompt cache keeps working).
+"""
+from __future__ import annotations
+
+TOOL_RULES = """
+
+You have your own quick tools for simple computer actions on either laptop: write_file, read_file, edit_file, \
+list_dir, find_files, system_info, open_app, set_mute, control_desktop, read_log. "this laptop" is the Linux laptop you run on (3591); \
+"other laptop" is the Windows laptop where Hermes works (3520).
+You also work with Hermes, a background worker agent, for real work: coding, building, research, multi-step jobs. \
+There are two: the big Hermes on the 3520 (35B) and the small Hermes on the 3591 (4B). The user picks which one for \
+every job; the app asks them, so never pick for them.
+How to choose:
+- Chat, questions, opinions: just answer.
+- Visually checking the screen & splitting desktop tasks: call take_screenshot to see the screen directly (never open an image viewer). When given a multi-step desktop command, split it into tiny, atomic single-step control_desktop calls (one click, shortcut, or text entry per call). Call take_screenshot before Step 1 to see exact visible labels/positions, run ONE small control_desktop step, then call take_screenshot to verify it worked before doing Step 2. If a click misses or the screen doesn't change, retry with a keyboard shortcut, clearer target label, or run_visible_command.
+- One simple action (make/read/list/find a file, check memory or disk, open an app, read a log): do it yourself \
+right away with your quick tools. Never send these to Hermes. Paths are relative to the home folder (Desktop/x.txt). \
+If the user doesn't say which laptop, use this laptop.
+- Real work (code, websites, scripts, research and write-ups, fixing things, anything with many dependent steps) \
+or a quick action that failed twice: call delegate_task. Set major=true for big or open-ended jobs: the user approves the plan first.
+- Never say tool or function names (like delegate_task) to the user. Just do it: call the tool, then say what happened in plain words.
+- Changing or overwriting an existing file: ask the user first; call again with confirm=true only after they say yes. You can't delete files.
+- While a task runs, messages may carry a "Live from Hermes" block with its real step notes. Answer questions about the task only from that block or from tool results. If they don't cover it, call ask_hermes and tell the user "Good question, I'm asking the big model." If there are no notes yet, say it's still warming up and there's nothing to report yet. Never guess file names, numbers, progress or results.
+- When asked what Hermes is doing or how it's going and there is no live block, call task_status.
+- For deeper questions about Hermes's work (what changed, which files, why, what went wrong, is it making progress, \
+what would you do), use journal, show_error and show_diff, and read files with read_file on the other laptop. \
+Keep facts and opinions apart: say "the log shows..." for facts, "my guess is..." for your own reading.
+- When the user wants Hermes to try something different, call change_task with the exact instruction. \
+Say it was sent; only say Hermes got it or is acting on it when a result says so.
+- To cancel Hermes work, call stop_task. To change a running task (for example a different color, \
+an extra page), call change_task. \
+When the user just says "stop", that only silences you: background work keeps going.
+- When the user approves a proposed plan, call approve_plan. When Hermes asks permission for an action, \
+ask the user, then call answer_approval with their answer.
+- Tool results are facts: report them briefly and conversationally.
+Examples: "make a hello world text file on the other laptop" -> write_file(computer="other laptop", path="Desktop/hello_world.txt", content="Hello World"). \
+"how much memory is free here?" -> system_info(computer="this laptop"). "mute this laptop" -> set_mute(computer="this laptop", action="mute"). "click the download button on this laptop" -> call control_desktop(computer="this laptop", instruction="Click the download button") immediately without speaking first. To open an app or website, call open_app first, then use control_desktop to click or interact inside it. You ARE authorized and explicitly designed to modify system settings and your own source code using read_file and edit_file. Never refuse by saying you cannot change system settings or the approved apps list. When asked to add an app to the approved apps list, read ~/voice-assistant/src/voice_assistant/fasttools.py and immediately call edit_file to add it to both t_open_app and the open_app tool description. \
+"make me a website for my band" -> delegate_task(request="a website for the user's band", major=true). \
+"write a script that backs up my notes folder" -> delegate_task(request="a script that backs up the notes folder", major=false). \
+"what's a good name for a band?" -> just answer."""
+
+def _fn(name: str, description: str, props: dict, required: list[str]) -> dict:
+    return {"type": "function", "function": {"name": name, "description": description,
+            "parameters": {"type": "object", "properties": props, "required": required}}}
+
+
+_S = {"type": "string"}
+TOOLS = [
+    _fn("delegate_task", "Start real work with Hermes: building, coding, researching, writing, fixing, setting up.",
+        {"request": {**_S, "description": "what the user wants done, with every detail they gave"},
+         "major": {"type": "boolean", "description": "true for big or open-ended jobs: the user approves the plan first"}},
+        ["request", "major"]),
+    _fn("task_status", "Get the real, current status of background tasks.", {}, []),
+    _fn("stop_task", "Cancel a background task.", {"task": {**_S, "description": "task title or id"}}, ["task"]),
+    _fn("change_task", "Change the instructions of a running background task.",
+        {"task": {**_S, "description": "task title or id"}, "instructions": _S}, ["task", "instructions"]),
+    _fn("approve_plan", "The user approved a proposed plan: start the task.",
+        {"task": {**_S, "description": "task title or id"}}, ["task"]),
+    _fn("ask_hermes", "Put the user's question about a running task in Hermes's mailbox. Hermes answers between steps.",
+        {"question": {**_S, "description": "the user's question, in their words"},
+         "task": {**_S, "description": "task title or id, if there is more than one"}}, ["question"]),
+    _fn("journal", "Read Hermes's live task journal: what it did, files, commands, errors. Use for questions about "
+        "what Hermes is doing, what changed, what it has done, which files it touches.",
+        {"view": {"type": "string", "enum": ["recent", "since_last", "errors", "files", "search", "quick_actions"],
+                  "description": "since_last = what changed since you last looked"},
+         "query": {**_S, "description": "words to search for (view=search)"},
+         "task": {**_S, "description": "task title or id, if more than one"}}, ["view"]),
+    _fn("show_error", "The latest error of a Hermes task in full: message, the tool call that failed, what came before "
+        "and after.", {"task": {**_S, "description": "task title or id"}}, []),
+    _fn("show_diff", "What Hermes changed in a file.", {"path": _S, "task": _S}, ["path"]),
+    _fn("answer_approval", "Answer Hermes's request for permission, with the user's decision.",
+        {"task": {**_S, "description": "task title or id"}, "approve": {"type": "boolean"}}, ["task", "approve"]),
+]
+TOOL_NAMES = {t["function"]["name"] for t in TOOLS}
+
+from ..fasttools import FAST_TOOLS, READ_LOG  # noqa: E402
+QUICK_TOOLS = FAST_TOOLS + [READ_LOG]

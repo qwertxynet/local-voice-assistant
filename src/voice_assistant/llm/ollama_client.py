@@ -90,6 +90,9 @@ class OllamaClient:
             body["format"] = format
         if tools:
             body["tools"] = tools
+        from .. import logs
+        logs.prompt("chat model" if tools else ("structured" if format is not None else "chat model"), model,
+                    {"messages": messages, **({"tools": [t["function"]["name"] for t in tools]} if tools else {})})
         req = urllib.request.Request(
             self.base_url + "/api/chat", data=json.dumps(body).encode("utf-8"),
             headers={"Content-Type": "application/json"}, method="POST",

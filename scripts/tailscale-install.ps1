@@ -8,12 +8,6 @@ Invoke-WebRequest -UseBasicParsing "https://pkgs.tailscale.com/stable/$file" -Ou
 $sig = Get-AuthenticodeSignature $msi
 Write-Host "Signature: $($sig.Status) by $($sig.SignerCertificate.Subject)"
 if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Tailscale") { throw "Bad signature, not installing" }
-try {
-    Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qb" -Verb RunAs -Wait -ErrorAction Stop
-} catch {
-    Write-Host "NOT INSTALLED: the Windows admin prompt was declined or closed. Run this again at the laptop and click Yes."
-    return
-}
-if (-not (Test-Path "C:\Program Files\Tailscale\tailscale.exe")) { Write-Host "NOT INSTALLED: installer finished but tailscale.exe is missing."; return }
+Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qb" -Verb RunAs -Wait
 & "C:\Program Files\Tailscale\tailscale.exe" version
-Write-Host "tailscale-install done: now sign in from the Tailscale icon in the taskbar tray."
+Write-Host "tailscale-install done"

@@ -52,8 +52,12 @@ class Turn:
 
 CUT_OFF = " [cut off]"
 # The reply promises Hermes action; if no tool was called, ask the model once more.
+# A tool result that starts with this ends the reply with exactly the words after it (no model wording):
+# for questions and confirmations the small model kept garbling ("the big Hermes on the 3591").
+SAY_EXACTLY = "SAY EXACTLY: "
 _PROMISE = re.compile(r"\b(I'?ll|I will|let me|I'm going to|going to)\b[^.?!]{0,40}\b(hermes|get (it|that|this) started|"
-                      r"start (it|that|this|on)|kick (it|that|this) off|stop (it|that|the)|tell (it|him)|"
+                      r"start (it|that|this|on)|start (a|the|that) (task|test|job)|get the (task|test|job) going|"
+                      r"kick (it|that|this) off|stop (it|that|the)|tell (it|him)|"
                       r"(switch|change|update) (it|that|the)|ask (it|him|hermes|the big model))|"
                       r"\b(I'?m|I am) asking\b|\basking (the big model|hermes)\b", re.I)
 NUDGE = ("[Note, not said by the user: you said you would act but called no tool, so nothing happened. "
@@ -92,7 +96,31 @@ class _Request:
     speech_end: float | None
     source: str = "voice"
     kind: str = "user"            # "user" | "event" (a background-task update to tell the user about)
+    images: tuple[str, ...] = ()
 
+
+def _match_learned_skills(user_text: str) -> str:
+    """Match user request against ~/.hermes/skills/learned/*/SKILL.md and return matching playbooks."""
+    import re as _re
+    from pathlib import Path as _Path
+    base = _Path.home() / ".hermes" / "skills" / "learned"
+    if not base.exists() or not user_text.strip():
+        return ""
+    words = {w for w in _re.findall(r"[a-z0-9]{3,}", user_text.lower()) if w not in ("the", "and", "for", "with", "that", "this", "laptop", "please", "can", "you")}
+    if not words:
+        return ""
+    matched = []
+    for p in sorted(base.rglob("SKILL.md")):
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        header = txt[:500].lower()
+        slug_words = set(_re.findall(r"[a-z0-9]{3,}", p.parent.name.lower()))
+        score = len(words & slug_words) * 2 + sum(1 for w in words if w in header)
+        if score >= 2:
+            matched.append((score, txt[:500].strip()))
+    matched.sort(key=lambda x: x[0], reverse=True)
+    if not matched:
+        return ""
+    return "Relevant learned skill playbook:\n" + matched[0][1]
 
 class ConversationAgent:
     def __init__(self, settings: AssistantSettings, callbacks: AgentCallbacks,
@@ -100,7 +128,8 @@ class ConversationAgent:
                  memory=None, memory_settings=None, tools: list[dict] | None = None,
                  tool_handler: Callable[[str, dict, str], str] | None = None, tool_rules: str = "",
                  live_note: Callable[[str], str] | None = None,
-                 promise_hook: Callable[[str, str], str | None] | None = None):
+                 promise_hook: Callable[[str, str], str | None] | None = None,
+                 think_first: Callable[[str], bool] | None = None):
         self.s = settings
         self.cb = callbacks
         self.client = client or OllamaClient(settings.ollama_url)
@@ -123,13 +152,42 @@ class ConversationAgent:
         self.tool_rules = tool_rules if tool_handler else ""
         self.live_note = live_note          # user text -> extra fact for this message ("" for none)
         self.promise_hook = promise_hook    # (reply, user text) -> what the app did, when a reply promised a tool
+        # user text -> True for requests the small model only gets right with thinking on (simple computer actions:
+        # measured 0/5 clean tool calls without thinking, 5/5 with), so the first try already thinks.
+        self.think_first = think_first
         self.last_prompt_chars = 0
+        self.last_prompt_tokens = 0
         if memory is not None:
             self.restore()
         self._thread = threading.Thread(target=self._run, name="conversation", daemon=True)
         self._thread.start()
 
     # -- public API ----------------------------------------------------------
+    def compact(self, keep_recent: int = 6) -> int:
+        """Drop older turns from active context while preserving memory.db."""
+        with self._lock:
+            if len(self.history) <= keep_recent:
+                return 0
+            keep = list(self.history)[-max(1, keep_recent):]
+            while keep and keep[0].role in ("assistant", "tool") and len(keep) > 1:
+                keep.pop(0)
+            dropped = len(self.history) - len(keep)
+            self.history = deque(keep)
+            self._anchor = keep[0] if keep else None
+            return dropped
+
+    def auto_compact_if_needed(self, prompt_tokens: int, num_ctx: int,
+                               threshold: float = 0.50, keep_recent: int = 4) -> int:
+        """Automatically compact older turns when prompt_tokens nears num_ctx."""
+        self.last_prompt_tokens = int(prompt_tokens or 0)
+        if num_ctx > 0 and self.last_prompt_tokens >= int(threshold * num_ctx):
+            dropped = self.compact(keep_recent=keep_recent)
+            if dropped > 0:
+                log.info("Auto-compacted %d older turns (prompt_tokens=%d / %d)",
+                         dropped, self.last_prompt_tokens, num_ctx)
+            return dropped
+        return 0
+
     def update_settings(self, settings: AssistantSettings) -> None:
         with self._lock:
             if settings.ollama_url != self.s.ollama_url:
@@ -144,23 +202,25 @@ class ConversationAgent:
                                  for r in rows)
         return len(rows)
 
-    def submit(self, text: str, speech_end: float | None = None, source: str | None = None) -> None:
+    def submit(self, text: str, speech_end: float | None = None, source: str | None = None,
+               images: list[str] | tuple[str, ...] | None = None) -> None:
         """Send a finished user message. Interrupts any reply in progress."""
         text = text.strip()
         if not text:
             return
         source = source or ("voice" if speech_end is not None else "typed")
+        imgs = tuple(images) if images else ()
         with self._cv:
             if self._pending is not None and self._pending.kind == "event":
                 # a user message outranks a pending announcement: the event note goes in front
                 text = self._pending.text + "\n\n" + text
-                self._pending = _Request(text, time.perf_counter(), speech_end, source)
+                self._pending = _Request(text, time.perf_counter(), speech_end, source, images=imgs)
             elif self._pending is not None:
                 # two messages before we even started: answer them together
                 self._pending = _Request(self._pending.text + " " + text, self._pending.submitted, speech_end,
-                                         self._pending.source)
+                                         self._pending.source, images=(*self._pending.images, *imgs))
             else:
-                self._pending = _Request(text, time.perf_counter(), speech_end, source)
+                self._pending = _Request(text, time.perf_counter(), speech_end, source, images=imgs)
             if self._cancel is not None:
                 self._cancel.cancel()
             self._cv.notify()
@@ -275,10 +335,17 @@ class ConversationAgent:
             turns = turns[1:]
         msgs = [t.message(self.memory is not None) for t in turns]
         persona = self.s.persona + self.tool_rules
-        if self.live_note and turns and turns[-1].role == "user" and turns[-1].sent is None:
-            extra = self.live_note(turns[-1].content)
-            if extra:      # real worker status, so a status answer can't be invented
-                msgs[-1]["content"] += f"\n\n[{extra}]"
+        if turns and turns[-1].role == "user" and turns[-1].sent is None:
+            notes = []
+            if self.live_note:
+                extra = self.live_note(turns[-1].content)
+                if extra:
+                    notes.append(extra)
+            skill_ctx = _match_learned_skills(turns[-1].content)
+            if skill_ctx:
+                notes.append(skill_ctx)
+            if notes:
+                msgs[-1]["content"] += "\n\n[" + "\n\n".join(notes) + "]"
         if self.memory is None:
             out = [{"role": "system", "content": persona}] + msgs
             self._last_recall = []
@@ -352,9 +419,27 @@ class ConversationAgent:
         stats_box: list[ChatStats] = []
         first_at: float | None = None
         msgs = list(messages)
+        if req.images and msgs and msgs[-1].get("role") == "user":
+            msgs[-1] = {**msgs[-1], "images": list(req.images)}
         tool_turns: list[Turn] = []
-        rounds, nudged = 0, False
+        rounds, nudged, retried = 0, False, False
         latest_user = req.text if req.kind == "user" else ""
+
+        def said_exactly() -> str | None:
+            """The words a tool result asked to be said verbatim (the newest one), if any."""
+            if cancel.cancelled:
+                return None
+            return next((t.content[len(SAY_EXACTLY):] for t in reversed(tool_turns)
+                         if t.role == "tool" and t.content.startswith(SAY_EXACTLY)), None)
+
+        def say(text: str) -> None:
+            nonlocal first_at
+            chunk = (" " if spoken and not spoken[-1].endswith((" ", "\n")) else "") + text
+            if first_at is None:
+                first_at = time.perf_counter()
+                self.cb.on_state("replying")
+            self.cb.on_token(rid, chunk)
+            spoken.append(chunk)
 
         def run_tools(calls: list[dict], said: str) -> None:
             msgs.append({"role": "assistant", "content": said, "tool_calls": calls})
@@ -372,18 +457,32 @@ class ConversationAgent:
                 except Exception as e:          # a broken tool must not kill the reply
                     log.exception("Tool %s failed", name)
                     result = f"The tool failed: {e}"
+                shot_b64 = None
+                if isinstance(result, str) and "[SCREENSHOT_B64:" in result:
+                    result, _, rest = result.partition("\n[SCREENSHOT_B64:")
+                    shot_b64 = rest.rstrip("]")
                 msgs.append({"role": "tool", "content": result, "tool_name": name})
+                if shot_b64:
+                    msgs.append({
+                        "role": "user",
+                        "content": "Here is the screenshot you just captured. Describe what you see and check your progress directly—do not open an image viewer app.",
+                        "images": [shot_b64],
+                    })
                 tool_turns.append(Turn("tool", result, tool_name=name, reply_id=rid))
                 self.cb.on_tool(rid, name, args, result)
 
+        think = bool(self.tools and self.think_first and latest_user and self.think_first(latest_user))
+        if think:
+            options = {**options, "temperature": 0.6, "num_predict": max(1500, int(options.get("num_predict") or 0))}
+        base_options = options
         while True:
             calls: list[dict] = []
             parts: list[str] = []
-            use_tools = self.tools if (self.tool_handler and rounds < 3) else None
+            use_tools = self.tools if (self.tool_handler and rounds < 8) else None
             try:
                 for chunk in client.chat_stream(model, msgs, options=options, keep_alive=keep_alive,
                                                 cancel=cancel, on_stats=stats_box.append, tools=use_tools,
-                                                on_tool_calls=calls.extend):
+                                                on_tool_calls=calls.extend, think=think):
                     if first_at is None:
                         first_at = time.perf_counter()
                         self.cb.on_state("replying")
@@ -392,8 +491,23 @@ class ConversationAgent:
                     parts.append(chunk)
                     self.cb.on_token(rid, chunk)
             except OllamaError as e:
+                if use_tools and not parts and not retried and not cancel.cancelled and re.search(
+                        r"tool call|parsing|error 500|Internal Server Error", str(e), re.I):
+                    # Seen live: the small model sometimes writes a malformed tool call (always, for some
+                    # phrasings) and Ollama answers 500. A cooler retry didn't fix those; a retry with thinking on
+                    # made the right call 3 of 3 times (~6 s instead of ~2 s), so the one quiet retry thinks.
+                    retried = True
+                    think = True
+                    log.info("Malformed tool call (%s); retrying once with thinking on", str(e)[:120])
+                    options = {**options, "temperature": 0.6,
+                               "num_predict": max(1500, int(options.get("num_predict") or 0))}
+                    calls.clear()
+                    continue
                 log.warning("Reply failed: %s", e)
                 self.cb.on_error(str(e))
+            if think:                           # only the action itself thinks; the reply after it is fast again
+                think, options = False, {**base_options, "temperature": self.s.temperature,
+                                         "num_predict": self.s.max_reply_tokens}
             said = _THINK.sub("", "".join(parts)).strip()
             spoken.extend(parts)
             if cancel.cancelled:
@@ -401,6 +515,11 @@ class ConversationAgent:
             if calls:
                 rounds += 1
                 run_tools(calls, said)
+                final = said_exactly()
+                if final is not None:
+                    say(final)
+                    said = final
+                    break
                 continue
             if use_tools and not nudged and rounds == 0 and _PROMISE.search(said):
                 nudged = True
@@ -418,6 +537,11 @@ class ConversationAgent:
                              [c.get("function", {}).get("name") for c in probe])
                     rounds += 1
                     run_tools(probe, said)
+                    final = said_exactly()
+                    if final is not None:
+                        say(final)
+                        said = final
+                        break
                     continue
             if use_tools and not tool_turns and self.promise_hook and not cancel.cancelled:
                 # still a promise and no tool call: let the app keep it (e.g. file the question itself)
@@ -428,6 +552,8 @@ class ConversationAgent:
                     result = None
                 if result:
                     log.info("Kept an unbacked promise in the app: %s", result[:120])
+                    if result.startswith(SAY_EXACTLY) and not cancel.cancelled:
+                        say(result[len(SAY_EXACTLY):])  # what the app really did, in its exact words
             break
 
         text = _THINK.sub("", "".join(spoken)).strip()
@@ -465,6 +591,7 @@ class ConversationAgent:
         )
         self.metrics.append(m)
         self._log_metric(m)
+        self.auto_compact_if_needed(stats.prompt_tokens, self.s.num_ctx)
         self.cb.on_reply_done(rid, text, m)
         if not more:
             self.cb.on_state("idle")

@@ -1,0 +1,65 @@
+[
+  {
+    "config": "tiny.en:cpu:int8",
+    "load_s": 0.4,
+    "median_ms": 209,
+    "max_ms": 251,
+    "rtf": 0.053,
+    "wer": 0.0,
+    "rss_mb": 203
+  },
+  {
+    "config": "base.en:cpu:int8",
+    "load_s": 6.4,
+    "median_ms": 360,
+    "max_ms": 384,
+    "rtf": 0.091,
+    "wer": 0.0,
+    "rss_mb": 349
+  },
+  {
+    "config": "tiny.en:cuda:float16",
+    "load_s": 0.4,
+    "median_ms": 25,
+    "max_ms": 29,
+    "rtf": 0.006,
+    "wer": 0.0,
+    "rss_mb": 789
+  },
+  {
+    "config": "base.en:cuda:float16",
+    "load_s": 0.4,
+    "median_ms": 39,
+    "max_ms": 44,
+    "rtf": 0.01,
+    "wer": 0.0,
+    "rss_mb": 839
+  },
+  {
+    "config": "small.en:cuda:float16",
+    "load_s": 15.9,
+    "median_ms": 107,
+    "max_ms": 124,
+    "rtf": 0.028,
+    "wer": 0.0,
+    "rss_mb": 1156
+  },
+  {
+    "config": "large-v3-turbo:cuda:int8_float16",
+    "load_s": 53.0,
+    "median_ms": 329,
+    "max_ms": 334,
+    "rtf": 0.084,
+    "wer": 0.056,
+    "rss_mb": 1823
+  },
+  {
+    "config": "large-v3-turbo:cuda:float16",
+    "load_s": 1.4,
+    "median_ms": 365,
+    "max_ms": 377,
+    "rtf": 0.093,
+    "wer": 0.056,
+    "rss_mb": 783
+  }
+]

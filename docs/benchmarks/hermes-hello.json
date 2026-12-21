@@ -1,0 +1,67 @@
+{
+  "scenario": "hello",
+  "state": "completed",
+  "seconds": 615,
+  "tool_calls": 2,
+  "tool_errors": 0,
+  "final_text": "Done. `hello/hello.py` prints `hello from the 3520` \u2014 verified by running it (exit code 0).",
+  "events": [
+    {
+      "t": 0.0,
+      "kind": "note",
+      "text": "Brief written: Hello script",
+      "state": "proposed"
+    },
+    {
+      "t": 0.0,
+      "kind": "started",
+      "text": "Sent to Hermes.",
+      "state": "queued"
+    },
+    {
+      "t": 567.3,
+      "kind": "note",
+      "text": "Creating the hello directory and hello.py file - because the task requires a specific file path and output.",
+      "state": "running"
+    },
+    {
+      "t": 567.3,
+      "kind": "operation",
+      "text": "write_file: C:\\Users\\spitd\\hermes-work\\hello\\hello.py",
+      "state": "running"
+    },
+    {
+      "t": 571.8,
+      "kind": "result",
+      "text": "write_file done in 0.0s",
+      "state": "running"
+    },
+    {
+      "t": 595.8,
+      "kind": "note",
+      "text": "Running hello/hello.py - because the acceptance test requires confirming the output is \"hello from the 3520\".",
+      "state": "running"
+    },
+    {
+      "t": 595.8,
+      "kind": "operation",
+      "text": "terminal: python hello/hello.py",
+      "state": "running"
+    },
+    {
+      "t": 597.0,
+      "kind": "result",
+      "text": "terminal done in 0.0s",
+      "state": "running"
+    },
+    {
+      "t": 614.6,
+      "kind": "completed",
+      "text": "Finished.",
+      "state": "completed"
+    }
+  ],
+  "announced": [
+    "high: Hermes finished 'Hello script'. Its report: Done. `hello/hello.py` prints `hello from the 3520` \u2014 verified by running it (exit code 0)."
+  ]
+}

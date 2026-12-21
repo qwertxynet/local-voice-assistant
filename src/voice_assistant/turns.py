@@ -74,6 +74,8 @@ class TurnManager:
         self.cb = callbacks or TurnCallbacks()
         self.agent = None
         self.speaker = None
+        self.divert: Callable[[str], bool] | None = None
+        self._say_id = 0
         self.metrics_path = metrics_path or (data_dir() / "metrics.jsonl")
         self._lock = threading.RLock()
         self._barge_utt: int | None = None
@@ -195,10 +197,22 @@ class TurnManager:
             if barge:
                 self._barge_utt = None
             self._pending_t0 = (speech_end, True) if speech_end else (time.perf_counter(), False)
+        if self.divert is not None and self.divert(text):
+            return "diverted"             # e.g. Hermes Direct is open: the words go there, unchanged
         self.agent.submit(text, speech_end=speech_end)
         return "sent"
 
-    def typed(self, text: str) -> None:
+    def say(self, text: str) -> None:
+        """Speak text that isn't a reply from the chat model (Hermes Direct)."""
+        if not (self.voice_on and text.strip()):
+            return
+        self._say_id += 1
+        rid = 1_000_000 + self._say_id
+        self.speaker.begin(rid)
+        self.speaker.feed(rid, text)
+        self.speaker.end(rid)
+
+    def typed(self, text: str, images: list[str] | tuple[str, ...] | None = None) -> None:
         text = text.strip()
         if not text:
             return
@@ -206,7 +220,7 @@ class TurnManager:
             if self.voice_on and self.speaker.speaking:
                 self._interrupt("typed")
             self._pending_t0 = (time.perf_counter(), False)
-        self.agent.submit(text)
+        self.agent.submit(text, images=images)
 
     def stop_all(self) -> None:
         """Stop button / Esc: silence and cancel the reply."""
@@ -233,6 +247,12 @@ class TurnManager:
             self.speaker.set_ducked(False)
 
     def _interrupt(self, reason: str, notify_stop: bool = False) -> None:
+        if notify_stop or reason == "stop":
+            try:
+                from .fasttools import stop_desktop_control
+                stop_desktop_control()
+            except Exception:
+                pass
         if self._timer:
             self._timer.cancel()
         if self._barge_utt is not None:

@@ -40,6 +40,7 @@ def data_dir() -> Path:
 class AudioSettings:
     input_device: str | None = None   # device name; None = system default
     block_ms: int = 32                # capture block size (512 samples @16 kHz)
+    speech_diagnostics: bool = False  # save recent microphone and STT audio locally
 
 
 @dataclass
@@ -54,10 +55,11 @@ class VadSettings:
 @dataclass
 class SttSettings:
     model: str = "tiny.en"            # faster-whisper model name or local path (benchmarked: see docs/STATUS.md)
-    device: str = "cpu"               # cpu | cuda | auto
+    device: str = "cpu"               # cpu | cuda | auto | npu (Intel NPU through OpenVINO)
     compute_type: str = "int8"        # int8 for CPU, float16/float32 for GPU
     cpu_threads: int = 4
     partial_interval_ms: int = 700    # how often to refresh the live partial
+    caption_device: str = ""          # "npu" = live captions on the Intel NPU, finals stay on `device`
     final_beam_size: int = 1
     language: str = "en"
 
@@ -67,7 +69,8 @@ Your replies are spoken aloud, so write plain conversational sentences: no markd
 Keep it short: usually one to three sentences. Be direct. If the user needs to do something, give one step at a time.
 Dry humor and quips are welcome when they fit; don't force jokes. Push back honestly on genuinely bad plans.
 If you don't know something, say so plainly. Never invent facts about the user or past conversations.
-You cannot change settings, open apps or files, or act on the computer yourself. If asked to, say so and tell the user how to do it.
+You can do simple things on either laptop with your quick tools (make, read and list files, check memory, open approved apps); \
+you can't change settings or delete files. Bigger computer work goes to Hermes.
 If one of your earlier replies ends with "[cut off]", the user interrupted you there and only heard the part before it.
 You have a memory of earlier conversations, shown to you in notes. Only claim to remember what is in the notes or in \
 this conversation; if it isn't there, say you don't remember. Never invent past conversations, names or details."""
@@ -79,11 +82,12 @@ class AssistantSettings:
     model: str = "huihui_ai/qwen3.5-abliterated:4b"   # 2b is faster but less accurate (docs/STATUS.md)
     persona: str = DEFAULT_PERSONA
     temperature: float = 0.7
-    num_ctx: int = 4096               # context window given to Ollama
+    num_ctx: int = 8192               # context window given to Ollama (the quick tools need ~3.1k tokens)
     max_reply_tokens: int = 300
     history_chars: int = 9000         # recent verbatim history kept in the prompt (~2.5k tokens)
     num_gpu: int = -1                 # -1 = let Ollama decide; 0 = CPU only
     keep_alive: str = "30m"
+    fast_tools: bool = True           # the chat model's own quick tools on both laptops (off = everything goes to Hermes)
 
 
 @dataclass
@@ -108,13 +112,14 @@ class VoiceSettings:
 @dataclass
 class MemorySettings:
     enabled: bool = True              # store the conversation in data/memory.db
-    verbatim_chars: int = 6500        # recent turns sent word for word (~1.6k tokens)
-    memory_chars: int = 2600          # facts + summaries + topics + recalled excerpts
+    verbatim_chars: int = 2400        # recent turns sent word for word (~600 tokens)
+    memory_chars: int = 1500          # facts + summaries + topics + recalled excerpts
     summarize_chunk_chars: int = 2500  # summarize older turns in stretches this long
     recall_k: int = 3                 # earlier passages retrieved per message (full-text search)
     facts_k: int = 14                 # facts included per prompt
     summaries_k: int = 4              # most recent summaries included
     summarize_when_idle_s: float = 20.0  # only in real pauses: it shares the model and its prompt cache
+    summary_device: str = ""         # "npu" = summaries on the Intel NPU (Phi-3.5-mini), off the chat model
 
 
 @dataclass
@@ -124,6 +129,19 @@ class WorkerSettings:
     key_file: str = "hermes_api_key.txt"      # in the data folder; never stored in settings.yaml
     announce_milestones: bool = True          # speak Hermes's progress notes (rate-limited), not only results
     milestone_gap_s: float = 120.0
+    hermes_model: str = ""                    # model for new Hermes tasks; "" = Hermes's own default
+    work_dir: str = ""                        # where Hermes saves files on the worker laptop (told to the chat model)
+    hermes_effort: str = ""                   # none|minimal|low|medium|high|xhigh; "" = Hermes's own default
+    advisor_enabled: bool = False
+    advisor_bridge: bool = False
+    auto_approve: bool = False
+    models_url: str = ""                      # model service on the worker laptop, e.g. http://<ip>:8643
+    models_key_file: str = "modelhost_key.txt"  # in the data folder; never stored in settings.yaml
+
+
+def _local_worker() -> "WorkerSettings":
+    """Hermes on this laptop (the 3591), on the shared chat 4B. Off until its URL is set."""
+    return WorkerSettings(enabled=False, url="", key_file="hermes_local_key.txt", models_key_file="")
 
 
 @dataclass
@@ -142,7 +160,8 @@ class Settings:
     assistant: AssistantSettings = field(default_factory=AssistantSettings)
     voice: VoiceSettings = field(default_factory=VoiceSettings)
     memory: MemorySettings = field(default_factory=MemorySettings)
-    worker: WorkerSettings = field(default_factory=WorkerSettings)
+    worker: WorkerSettings = field(default_factory=WorkerSettings)          # Hermes on the 3520 (35B)
+    worker_local: WorkerSettings = field(default_factory=_local_worker)     # Hermes on the 3591 (4B)
     phone: PhoneSettings = field(default_factory=PhoneSettings)
 
     # ---- (de)serialisation -------------------------------------------------

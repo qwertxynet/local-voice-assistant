@@ -84,6 +84,9 @@ def _cuda_provider_available() -> bool:
     return True
 
 
+
+
+
 class KokoroEngine:
     sample_rate = 24000
 
@@ -99,7 +102,11 @@ class KokoroEngine:
         t = time.perf_counter()
         so = ort.SessionOptions()
         so.intra_op_num_threads = 8 if sys.platform != "win32" else 4
-        providers = (["CUDAExecutionProvider"] if want_gpu else []) + ["CPUExecutionProvider"]
+        # The GPU is shared with the chat model and speech recognition (6 GB on the 3591). ONNX Runtime's default
+        # arena grows in power-of-two chunks and keeps them, which starved Whisper ("CUDA out of memory", seen
+        # live 2026-12-18). Grow only as needed.
+        cuda_opts = {"arena_extend_strategy": "kSameAsRequested"}
+        providers = ([("CUDAExecutionProvider", cuda_opts)] if want_gpu else []) + ["CPUExecutionProvider"]
         sess = ort.InferenceSession(str(model_dir / "kokoro-v1.0.onnx"), so, providers=providers)
         self._tts = Kokoro.from_session(sess, str(model_dir / "voices-v1.0.bin"))
         device = "cuda" if sess.get_providers()[0] == "CUDAExecutionProvider" else "cpu"

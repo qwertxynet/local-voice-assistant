@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -45,9 +46,13 @@ class FasterWhisperEngine:
         device = settings.device
         compute = settings.compute_type
         if device == "auto":
-            import ctranslate2
-
-            device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
+            import ctypes
+            try:
+                ctypes.CDLL("libcublas.so.12")
+                import ctranslate2
+                device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
+            except OSError:
+                device = "cpu"
         if device == "cpu" and compute in ("float16", "int8_float16"):
             compute = "int8"
         t = time.perf_counter()
@@ -93,3 +98,56 @@ class FasterWhisperEngine:
         if text.lower() in _HALLUCINATIONS:
             text = ""
         return SttResult(text, time.perf_counter() - t, audio.size / 16000)
+
+
+class OpenVinoWhisperEngine:
+    """Whisper on the Intel NPU (or CPU/GPU) through OpenVINO GenAI.
+
+    Measured on the 3591 (Core Ultra 7 165H, 2026-12-18), whisper-small.en int8: 0.32-0.38 s per 3.6-4.6 s
+    sentence on the NPU, against 0.10-0.12 s with faster-whisper on the NVIDIA GPU; same words. The NPU keeps
+    speech-to-text off the GPU, leaving that memory to the chat model. Models: OpenVINO/whisper-<name>-int8-ov.
+    """
+
+    def __init__(self, settings: SttSettings, models_dir: Path, device: str = "NPU"):
+        import openvino_genai as og
+        self.settings = settings
+        name = settings.model.replace("/", "_")
+        path = Path(settings.model) if Path(settings.model).is_dir() else models_dir / "ov" / f"whisper-{name}-int8-ov"
+        if not (path / "openvino_encoder_model.xml").exists():
+            raise FileNotFoundError(f"No OpenVINO Whisper model at {path}")
+        cache = models_dir / "ov" / "cache"
+        cache.mkdir(parents=True, exist_ok=True)
+        t = time.perf_counter()
+        self._pipe = og.WhisperPipeline(str(path), device, CACHE_DIR=str(cache))
+        self.name = f"OpenVINO {path.name} ({device})"
+        log.info("Loaded %s in %.1fs", self.name, time.perf_counter() - t)
+
+    def warmup(self) -> None:
+        self.transcribe(np.zeros(16000, dtype=np.float32), final=True)
+
+    def transcribe(self, audio: np.ndarray, *, final: bool) -> SttResult:
+        t = time.perf_counter()
+        kw = {"language": f"<|{self.settings.language}|>"} if self.settings.language and \
+            not self.settings.model.endswith(".en") else {}
+        text = str(self._pipe.generate(audio.astype(np.float32).tolist(), **kw)).strip()
+        if text.lower() in _HALLUCINATIONS:
+            text = ""
+        return SttResult(text, time.perf_counter() - t, audio.size / 16000)
+
+
+class SplitEngine:
+    """Finals on one engine (fast, e.g. the GPU), live captions on another (e.g. the NPU)."""
+
+    def __init__(self, final_engine, partial_engine):
+        self.final_engine = final_engine
+        self.partial_engine = partial_engine
+        self.name = f"{final_engine.name}; live captions: {partial_engine.name}"
+
+    def warmup(self) -> None:
+        for e in (self.final_engine, self.partial_engine):
+            w = getattr(e, "warmup", None)
+            if w:
+                w()
+
+    def transcribe(self, audio: np.ndarray, *, final: bool) -> SttResult:
+        return (self.final_engine if final else self.partial_engine).transcribe(audio, final=final)

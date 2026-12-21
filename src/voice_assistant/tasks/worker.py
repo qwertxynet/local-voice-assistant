@@ -3,7 +3,9 @@
 Built only on endpoints verified in Hermes v1.0.5 (docs + source,
 gateway/platforms/api_server_runs.py):
 
-  POST /v1/runs                     {"input", "instructions"?, "session_id"?} -> 202 {"run_id", "status"}
+  POST /v1/runs                     {"input", "instructions"?, "session_id"?, "model"?, "model_options"?}
+                                    -> 202 {"run_id", "status"}   (model_options.reasoning: {"effort"} or
+                                    {"enabled": false}, parsed in Hermes's gateway/platforms/api_server.py)
   GET  /v1/runs/{id}                status (incl. "status", "last_event")
   GET  /v1/runs/{id}/events         SSE: "id: <seq>\\ndata: <json>\\n\\n"; resume with Last-Event-ID
   POST /v1/runs/{id}/stop           -> {"status": "stopping"}
@@ -86,8 +88,20 @@ class HermesWorker:
             return False, f"Hermes is up but refused the app's key: {e}"
         return True, f"Connected to {self.base_url}"
 
-    def start(self, prompt: str, instructions: str, on_event: Callable[[dict], None]) -> str:
-        r = self._request("POST", "/v1/runs", {"input": prompt, "instructions": instructions})
+    def start(self, prompt: str, instructions: str, on_event: Callable[[dict], None],
+              model: str = "", effort: str = "", history: list[dict] | None = None, source: str = "Hermes task") -> str:
+        body = {"input": prompt}
+        if instructions:
+            body["instructions"] = instructions
+        if history:
+            body["conversation_history"] = history
+        if model:
+            body["model"] = model
+        if effort:
+            body["model_options"] = {"reasoning": {"enabled": False} if effort == "none" else {"effort": effort}}
+        from .. import logs
+        logs.prompt(source, model, body)
+        r = self._request("POST", "/v1/runs", body)
         run_id = r.get("run_id")
         if not run_id:
             raise WorkerError(f"Hermes did not return a run id: {r}")

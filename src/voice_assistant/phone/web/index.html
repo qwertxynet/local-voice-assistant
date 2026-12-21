@@ -24,6 +24,7 @@
   <nav class="tabs" role="tablist">
     <button class="key tab active" role="tab" data-tab="talk" aria-selected="true"><span data-px="TALK"></span></button>
     <button class="key tab" role="tab" data-tab="tasks" aria-selected="false"><span data-px="TASKS"></span><i class="badge" id="task-badge" hidden></i></button>
+    <button class="key tab" role="tab" data-tab="more" aria-selected="false"><span data-px="MORE"></span></button>
   </nav>
 
   <main>
@@ -34,7 +35,17 @@
         <div class="controls">
           <button class="key small" id="stop-btn" aria-label="Stop talking"><span data-px="STOP" data-scale="2"></span></button>
           <button class="mic" id="mic-btn" aria-label="Start listening" aria-pressed="false"><span class="cap"><span id="mic-glyph"></span></span></button>
-          <span class="controls-spacer"></span>
+          <div class="cam-actions">
+            <button class="key small" id="cam-btn" type="button" aria-label="Take a photo with camera"><span data-px="CAM" data-scale="2"></span></button>
+            <button class="key small" id="photo-btn" type="button" aria-label="Upload a photo"><span data-px="PHOTO" data-scale="2"></span></button>
+            <input id="photo-file" type="file" accept="image/*" hidden>
+            <input id="cam-fallback" type="file" accept="image/*" capture="environment" hidden>
+          </div>
+        </div>
+        <div id="photo-bar" class="photo-bar" hidden>
+          <img id="photo-thumb" alt="Selected photo">
+          <span id="photo-info"></span>
+          <button type="button" class="link" id="photo-clear">Remove</button>
         </div>
         <form id="text-form" class="textrow" autocomplete="off">
           <input id="text-in" type="text" placeholder="Type instead of talking" enterkeyhint="send" maxlength="2000">
@@ -45,6 +56,124 @@
 
     <section id="tasks" class="pane" role="tabpanel">
       <div id="task-list" class="task-list"></div>
+      <section id="task-console" hidden aria-label="Task details">
+        <header class="tc-head">
+          <div class="tc-row">
+            <button type="button" id="tc-back" class="link">‹ Tasks</button>
+            <span id="tc-state" class="chip"></span>
+            <button type="button" id="tc-stop" class="key small deny" hidden>Stop</button>
+          </div>
+          <h3 id="tc-title"></h3>
+          <div id="tc-target"></div>
+        </header>
+        <div id="tc-feed">
+          <div class="tc-row tc-filter">
+            <strong>Live log</strong>
+            <label><input id="tc-raw" type="checkbox"> Worker logs</label>
+          </div>
+          <ol id="tc-events"></ol>
+          <div id="tc-reply" hidden></div>
+        </div>
+        <div id="tc-approval" class="approval-box" hidden>
+          <p id="tc-permission"></p>
+          <div class="row2"><button class="key deny" id="tc-deny">Deny</button><button class="key approve" id="tc-yes">Approve once</button></div>
+        </div>
+        <footer class="tc-compose">
+          <div id="tc-info" role="status"></div>
+          <form id="tc-form" hidden>
+            <div class="tc-row">
+              <select id="tc-action" aria-label="Message type"><option value="ask">Ask</option><option value="change">Change instructions</option></select>
+              <button type="button" class="key small" aria-pressed="false" id="tc-mic">Dictate</button>
+              <button type="submit" class="key small approve" id="tc-send">Send</button>
+            </div>
+            <textarea id="tc-input" aria-label="Message to this task" placeholder="Message this worker…" maxlength="400" rows="2" required></textarea>
+          </form>
+        </footer>
+      </section>
+
+    </section>
+
+    <section id="more" class="pane" role="tabpanel">
+      <nav class="subtabs" role="tablist">
+        <button class="key subtab active" data-sub="direct"><span data-px="DIRECT" data-scale="2"></span></button>
+        <button class="key subtab" data-sub="logs"><span data-px="LOGS" data-scale="2"></span></button>
+        <button class="key subtab" data-sub="setup"><span data-px="MODELS" data-scale="2"></span></button>
+      </nav>
+
+      <section id="direct" class="sub active" role="tabpanel">
+        <div class="direct-top">
+          <div class="seg" role="radiogroup" aria-label="Talk to">
+            <button class="seg-btn active" data-mode="agent" role="radio" aria-checked="true">Agent</button>
+            <button class="seg-btn" data-mode="codex" role="radio" aria-checked="false">Codex 3520</button>
+            <button class="seg-btn" data-mode="codex3591" role="radio" aria-checked="false">Codex 3591</button>
+            <button class="seg-btn" data-mode="model" role="radio" aria-checked="false">Model</button>
+            <button class="seg-btn" data-mode="antigravity" role="radio" aria-checked="false">Antigravity</button>
+          </div>
+          <button class="link" id="d-new">New chat</button>
+        </div>
+        <p class="hint" id="d-hint">Your exact words go to Hermes. It can search and use tools; it may take a few minutes to start.</p>
+        <div id="d-chat" class="chat direct-chat" aria-live="polite"></div>
+        <div id="d-approval" class="d-approval" hidden>
+          <p id="d-ap-text"></p>
+          <div class="ap-row"><button class="key wide deny" id="d-ap-no">Deny</button><button class="key wide approve" id="d-ap-yes">Approve once</button></div>
+        </div>
+        <div class="dock">
+          <div class="status" id="d-status"></div>
+          <div class="controls">
+            <button class="key small" id="d-stop" aria-label="Stop the reply"><span data-px="STOP" data-scale="2"></span></button>
+            <button class="mic" id="d-mic" aria-label="Talk to Hermes Direct" aria-pressed="false"><span class="cap"><span class="mic-glyph-copy"></span></span></button>
+            <label class="toggle"><input type="checkbox" id="d-aloud" checked> Read aloud</label>
+          </div>
+          <form id="d-form" class="textrow" autocomplete="off">
+            <input id="d-in" type="text" placeholder="Exact words for the big model" enterkeyhint="send" maxlength="4000">
+            <button class="key small" type="submit" aria-label="Send"><span data-px="SEND" data-scale="2"></span></button>
+          </form>
+        </div>
+      </section>
+
+      <section id="logs" class="sub" role="tabpanel">
+        <div class="log-tabs">
+          <button class="seg-btn active" data-log="assistant">Assistant</button>
+          <button class="seg-btn" data-log="hermes">Hermes</button>
+          <button class="seg-btn" data-log="models">Models</button>
+          <button class="seg-btn" data-log="prompts">Prompts</button>
+        </div>
+        <pre id="log-view" class="log-view" aria-live="off"></pre>
+        <div class="log-row">
+          <label class="toggle"><input type="checkbox" id="log-pause"> Pause</label>
+          <button class="link" id="log-clear">Clear view</button>
+          <button class="key small wide-ish" id="log-save"><span data-px="SAVE" data-scale="2"></span></button>
+        </div>
+        <p class="setup-status" id="log-status" role="status"></p>
+      </section>
+
+      <section id="setup" class="sub" role="tabpanel">
+        <div class="setup">
+          <label class="field"><span>Chat model <small>(3591)</small></span>
+            <select id="m-chat"></select></label>
+          <label class="field"><span>Hermes model <small>(3520, big Hermes)</small></span>
+            <select id="m-hermes"></select></label>
+          <label class="field" id="m-hermes-local-row" hidden><span>Hermes model <small>(3591, small Hermes)</small></span>
+            <select id="m-hermes-local"></select></label>
+          <label class="field"><span>Hermes effort <small>(new tasks)</small></span>
+            <select id="m-effort">
+              <option value="">Hermes's default</option>
+              <option value="none">None (no thinking, fastest)</option>
+              <option value="minimal">Minimal</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="xhigh">Extra high (slowest)</option>
+            </select></label>
+          <p class="hint">For one task, say it: “do this on high effort”. Switching the chat model keeps the conversation. Add or remove models on the laptop: Settings › Manage models.</p>
+          <label class="advisor-switch"><input id="m-advisor" type="checkbox" disabled> Enable Codex on the 3520</label>
+          <label class="advisor-switch"><input id="m-advisor-local" type="checkbox" disabled> Enable Codex for the 3591</label>
+          <p class="hint">Codex uses the 3520 sign-in. OpenAI receives approved major objectives and Direct Codex messages for enabled laptops. Hermes runs tools on the selected laptop. Both share a 20% usage reserve.</p>
+          <p class="hint" id="advisor-status" role="status"></p>
+          <p class="setup-status" id="m-status" role="status"></p>
+          <button class="key wide" id="m-refresh"><span data-px="REFRESH" data-scale="2"></span></button>
+        </div>
+      </section>
     </section>
   </main>
 
@@ -69,6 +198,18 @@
         <button class="key wide approve" id="ap-yes">Approve once</button>
       </div>
       <button class="link" id="ap-later">Decide later (Tasks tab)</button>
+    </div>
+  </div>
+  <div id="camera-overlay" class="overlay" hidden>
+    <div class="card camera-card" role="dialog" aria-label="Phone camera">
+      <div class="card-title" data-px="CAMERA" data-scale="3"></div>
+      <video id="cam-video" class="cam-video" autoplay playsinline muted></video>
+      <p class="err" id="cam-err" role="alert"></p>
+      <div class="ap-buttons">
+        <button class="key" type="button" id="cam-flip">Flip</button>
+        <button class="key wide approve" type="button" id="cam-snap">Snap photo</button>
+        <button class="key" type="button" id="cam-close">Close</button>
+      </div>
     </div>
   </div>
 </div>

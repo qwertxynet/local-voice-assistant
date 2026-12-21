@@ -1,0 +1,2 @@
+# Installed in data/face-input-venv, not the main speech environment.
+mediapipe==1.5.0

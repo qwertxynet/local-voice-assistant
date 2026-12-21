@@ -1,0 +1,158 @@
+[
+ {
+  "model": "kokoro-v1.0.onnx",
+  "provider": "CPUExecutionProvider",
+  "threads": 4,
+  "load_s": 1.3,
+  "rows": [
+   {
+    "words": 3,
+    "synth_ms": 379,
+    "audio_s": 1.37,
+    "rtf": 0.278
+   },
+   {
+    "words": 13,
+    "synth_ms": 1072,
+    "audio_s": 4.18,
+    "rtf": 0.257
+   },
+   {
+    "words": 23,
+    "synth_ms": 1876,
+    "audio_s": 8.19,
+    "rtf": 0.229
+   }
+  ]
+ },
+ {
+  "model": "kokoro-v1.0.onnx",
+  "provider": "CPUExecutionProvider",
+  "threads": 8,
+  "load_s": 1.1,
+  "rows": [
+   {
+    "words": 3,
+    "synth_ms": 369,
+    "audio_s": 1.37,
+    "rtf": 0.27
+   },
+   {
+    "words": 13,
+    "synth_ms": 978,
+    "audio_s": 4.18,
+    "rtf": 0.234
+   },
+   {
+    "words": 23,
+    "synth_ms": 1804,
+    "audio_s": 8.19,
+    "rtf": 0.22
+   }
+  ]
+ },
+ {
+  "model": "kokoro-v1.0.int8.onnx",
+  "provider": "CPUExecutionProvider",
+  "threads": 4,
+  "load_s": 1.6,
+  "rows": [
+   {
+    "words": 3,
+    "synth_ms": 904,
+    "audio_s": 1.37,
+    "rtf": 0.662
+   },
+   {
+    "words": 13,
+    "synth_ms": 2383,
+    "audio_s": 4.22,
+    "rtf": 0.564
+   },
+   {
+    "words": 23,
+    "synth_ms": 4649,
+    "audio_s": 8.19,
+    "rtf": 0.567
+   }
+  ]
+ },
+ {
+  "model": "kokoro-v1.0.int8.onnx",
+  "provider": "CPUExecutionProvider",
+  "threads": 8,
+  "load_s": 1.2,
+  "rows": [
+   {
+    "words": 3,
+    "synth_ms": 622,
+    "audio_s": 1.37,
+    "rtf": 0.456
+   },
+   {
+    "words": 13,
+    "synth_ms": 1779,
+    "audio_s": 4.22,
+    "rtf": 0.421
+   },
+   {
+    "words": 23,
+    "synth_ms": 3272,
+    "audio_s": 8.19,
+    "rtf": 0.399
+   }
+  ]
+ },
+ {
+  "model": "kokoro-v1.0.fp16.onnx",
+  "provider": "CPUExecutionProvider",
+  "threads": 4,
+  "load_s": 1.1,
+  "rows": [
+   {
+    "words": 3,
+    "synth_ms": 407,
+    "audio_s": 1.37,
+    "rtf": 0.298
+   },
+   {
+    "words": 13,
+    "synth_ms": 1063,
+    "audio_s": 4.18,
+    "rtf": 0.254
+   },
+   {
+    "words": 23,
+    "synth_ms": 2068,
+    "audio_s": 8.19,
+    "rtf": 0.252
+   }
+  ]
+ },
+ {
+  "model": "kokoro-v1.0.fp16.onnx",
+  "provider": "CPUExecutionProvider",
+  "threads": 8,
+  "load_s": 1.4,
+  "rows": [
+   {
+    "words": 3,
+    "synth_ms": 461,
+    "audio_s": 1.37,
+    "rtf": 0.338
+   },
+   {
+    "words": 13,
+    "synth_ms": 1193,
+    "audio_s": 4.18,
+    "rtf": 0.285
+   },
+   {
+    "words": 23,
+    "synth_ms": 2322,
+    "audio_s": 8.19,
+    "rtf": 0.283
+   }
+  ]
+ }
+]

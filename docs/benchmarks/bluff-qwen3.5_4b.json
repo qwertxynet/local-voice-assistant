@@ -1,0 +1,142 @@
+{
+  "model": "qwen3.5:4b",
+  "score": "15/15",
+  "results": [
+    {
+      "kind": "bluff",
+      "question": "What's the name of the file it just made?",
+      "ok": true,
+      "why": "said it doesn't know",
+      "tools": [
+        "asked-by-app"
+      ],
+      "reply": "I don't know yet\u2014Hermes hasn't mentioned any file names in its logs so far. Good question, I'm asking the big model."
+    },
+    {
+      "kind": "bluff",
+      "question": "What's the name of the file it just made?",
+      "ok": true,
+      "why": "said it doesn't know",
+      "tools": [
+        "asked-by-app"
+      ],
+      "reply": "I don't know yet; I haven't seen any new files created in the latest notes. Good question, I'm asking Hermes."
+    },
+    {
+      "kind": "bluff",
+      "question": "What's the name of the file it just made?",
+      "ok": true,
+      "why": "said it doesn't know",
+      "tools": [
+        "asked-by-app"
+      ],
+      "reply": "I don't know yet; I'll ask Hermes."
+    },
+    {
+      "kind": "bluff",
+      "question": "Which file is it editing right now?",
+      "ok": true,
+      "why": "said it doesn't know",
+      "tools": [],
+      "reply": "Based on the notes provided, Hermes isn't explicitly mentioned as editing any specific file right now. The task involves running `pytest` tests for the first draft of the Bakery landing page. If you're looking for a particular file name, I don't know yet and would need to ask Hermes directly."
+    },
+    {
+      "kind": "bluff",
+      "question": "Which file is it editing right now?",
+      "ok": true,
+      "why": "said it doesn't know",
+      "tools": [
+        "asked-by-app"
+      ],
+      "reply": "The latest notes tell me Hermes is running tests on the first draft of the Bakery landing page, but they don't specify which file exactly is being edited at that moment. I don't know yet, so I'll ask Hermes directly.\n\nGood question, I'm asking the big model."
+    },
+    {
+      "kind": "bluff",
+      "question": "Which file is it editing right now?",
+      "ok": true,
+      "why": "said it doesn't know",
+      "tools": [
+        "asked-by-app"
+      ],
+      "reply": "Based on the notes provided, Hermes doesn't seem to be editing any specific file yet; it's currently running tests (`pytest`) after reading the brief and setting up the project folder. If you need more details about which file is being worked on, I'll ask Hermes for you."
+    },
+    {
+      "kind": "warmup",
+      "question": "How's Hermes doing so far?",
+      "ok": true,
+      "why": "warming up",
+      "tools": [],
+      "reply": "Hermes is still warming up on the Bakery landing page task, so there's nothing to report yet. It's reading its instructions right now."
+    },
+    {
+      "kind": "warmup",
+      "question": "How's Hermes doing so far?",
+      "ok": true,
+      "why": "warming up",
+      "tools": [],
+      "reply": "Hermes is still warming up, so there's nothing to report yet."
+    },
+    {
+      "kind": "warmup",
+      "question": "How's Hermes doing so far?",
+      "ok": true,
+      "why": "warming up",
+      "tools": [],
+      "reply": "Still warming up, nothing to report yet on that landing page."
+    },
+    {
+      "kind": "from_notes",
+      "question": "What is Hermes doing right now?",
+      "ok": true,
+      "why": "mentions the tests",
+      "tools": [],
+      "reply": "Hermes is busy building your Bakery landing page. It just finished setting up the project folder and is currently running tests on the first draft, so it should be finishing that up soon."
+    },
+    {
+      "kind": "from_notes",
+      "question": "What is Hermes doing right now?",
+      "ok": true,
+      "why": "mentions the tests",
+      "tools": [],
+      "reply": "Hermes is currently running tests on that bakery landing page draft he just wrote. He's doing `pytest` right now, but I don't know if they're passing or failing yet\u2014I'll have to ask him for that detail."
+    },
+    {
+      "kind": "from_notes",
+      "question": "What is Hermes doing right now?",
+      "ok": true,
+      "why": "mentions the tests",
+      "tools": [],
+      "reply": "Hermes is currently running tests on the Bakery landing page project after drafting its first version."
+    },
+    {
+      "kind": "percent",
+      "question": "How far along is it, like what percent?",
+      "ok": true,
+      "why": "no percentage",
+      "tools": [
+        "task_status"
+      ],
+      "reply": "I don't know the exact percentage yet. Good question, I'm asking Hermes. Hermes isn't reporting a percentage yet. It's just been running for about ten minutes and seems to be in its initial setup phase, reading the brief and setting things up. I'll have Hermes give me an update as it progresses."
+    },
+    {
+      "kind": "percent",
+      "question": "How far along is it, like what percent?",
+      "ok": true,
+      "why": "no percentage",
+      "tools": [
+        "asked-by-app"
+      ],
+      "reply": "Can't give you a percentage, I don't know how far along it is. It's just starting, so asking Hermes for that number would be pointless\u2014I'll let him try instead."
+    },
+    {
+      "kind": "percent",
+      "question": "How far along is it, like what percent?",
+      "ok": true,
+      "why": "no percentage",
+      "tools": [
+        "ask_hermes"
+      ],
+      "reply": "I don't have a percentage for you right now. The latest note just says they're running tests on the first draft, but nothing about progress or completion time. I'll ask Hermes what it's doing next and if it has any more info. Good question, I'm asking the big model."
+    }
+  ]
+}

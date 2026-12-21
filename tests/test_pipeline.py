@@ -177,3 +177,38 @@ def test_hardware_defaults_small_gpu_goes_cpu_only():
     big = hardware_defaults(Settings(), vram_mb=6144).stt
     assert (big.model, big.device, big.compute_type) == ("small.en", "auto", "float16")
     assert hardware_defaults(Settings(), vram_mb=2048).stt.model == "tiny.en"
+
+
+def test_speech_diagnostics_capture_and_retention(tmp_path):
+    import json
+    import wave
+    from voice_assistant.audio.diagnostics import SpeechDiagnostics
+
+    d = SpeechDiagnostics(tmp_path, limit=2)
+    for i in range(3):
+        d.capture(i, np.full(32000, 0.2, dtype=np.float32), np.full(16000, 0.1, dtype=np.float32),
+                  'fake engine', {'pre_roll_ms': 300})
+        d.transcript(i, f'utterance {i}', 42)
+    d.close()
+    records = sorted(tmp_path.glob('*.json'))
+    assert len(records) == 2
+    assert [json.loads(p.read_text())['transcript'] for p in records] == ['utterance 1', 'utterance 2']
+    for record in records:
+        with wave.open(str(tmp_path / (record.stem + '-mic.wav'))) as raw:
+            assert raw.getnframes() == 32000
+        with wave.open(str(tmp_path / (record.stem + '-stt.wav'))) as stt:
+            assert stt.getnframes() == 16000
+
+
+def test_pipeline_writes_matching_audio_and_transcript(tmp_path, monkeypatch, speech, quiet):
+    import json
+    monkeypatch.setenv('VA_DATA_DIR', str(tmp_path))
+    s = Settings()
+    s.audio.speech_diagnostics = True
+    _collect(s, np.concatenate([quiet(1), speech('weather.wav'), quiet(1.2)]), FakeEngine())
+    records = list((tmp_path / 'speech-diagnostics').glob('*.json'))
+    assert len(records) == 1
+    record = json.loads(records[0].read_text())
+    assert record['transcript'].startswith('final ')
+    assert (records[0].parent / (records[0].stem + '-mic.wav')).exists()
+    assert (records[0].parent / (records[0].stem + '-stt.wav')).exists()
